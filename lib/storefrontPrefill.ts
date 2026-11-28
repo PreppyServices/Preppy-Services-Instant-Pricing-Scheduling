@@ -1,6 +1,9 @@
 // Bid link prefill. Values are decoded by URLSearchParams, trimmed, and cut
 // at 120 characters. They stay plain text. escapeHtml is the HTML form of
 // the same text for any sink that would otherwise parse markup.
+// `size` is tiny, medium, large, or walkby. Anything else is ignored.
+
+import type { StorefrontTierId } from "./storefrontCopy";
 
 export const STOREFRONT_TEXT_MAX = 120;
 
@@ -20,6 +23,7 @@ export type StorefrontPrefill = {
   business: string;
   address: string;
   businessType: StorefrontBusinessType | "";
+  size: StorefrontTierId | "";
 };
 
 export function storefrontText(raw: string | null | undefined): string {
@@ -56,12 +60,26 @@ export function businessTypeLabel(value: string): string {
   return hit ? hit.label : "";
 }
 
+export function matchStorefrontSize(raw: string | null | undefined): StorefrontTierId | "" {
+  const cleaned = storefrontText(raw).toLowerCase();
+  switch (cleaned) {
+    case "tiny":
+    case "medium":
+    case "large":
+    case "walkby":
+      return cleaned;
+    default:
+      return "";
+  }
+}
+
 export function readStorefrontPrefill(search: string): StorefrontPrefill {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   return {
     business: storefrontText(params.get("biz")),
     address: storefrontText(params.get("addr")),
     businessType: matchBusinessType(params.get("type")),
+    size: matchStorefrontSize(params.get("size")),
   };
 }
 

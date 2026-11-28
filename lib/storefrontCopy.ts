@@ -79,13 +79,18 @@ export const STOREFRONT_COPY = {
   title: "Storefront glass",
   subtitle: "Monthly glass cleaning for your shop.",
   method: "Trusted, careful glass and home care.",
+  headline: "Storefront glass, one flat price.",
+  visitLine: "4 visits a month. 3 exterior only and 1 inside and out.",
+  tinyNote: "For shops within about 200 meters of an account we already serve.",
+  walkbyCard: "Walk by quote",
+  addDetails: "Add details",
+  photoAlt: "Glass shop front with palm trees and towers reflected in the panes.",
   businessTypeLabel: "Business type",
   sizeLabel: "Storefront size",
   visitMix: STOREFRONT_VISIT_MIX,
   insured: "Certificate of insurance on request.",
   firstVisit: "First visit",
   slotHint: "Morning times, Monday to Saturday.",
-  loadingSlots: "Loading mornings",
   noSlots: "No morning is open in the next 14 days. Email us and we will place you.",
   retry: "Try again",
   moreTimes: "More times",
@@ -110,6 +115,59 @@ export const STOREFRONT_COPY = {
 } as const;
 
 export const STOREFRONT_INFO_EMAIL = "info@preppyservices.com";
+
+export function storefrontCardName(id: StorefrontTierId): string {
+  switch (id) {
+    case "tiny":
+      return "Tiny";
+    case "medium":
+      return "Medium";
+    case "large":
+      return "Large";
+    case "walkby":
+      return "Not sure";
+    default: {
+      const unexpected: never = id;
+      throw new Error(`Unknown storefront tier ${String(unexpected)}`);
+    }
+  }
+}
+
+/** Customer facing price. Dollar amounts stay on the tier. Walk by has no monthly price. */
+export function storefrontCardPriceLabel(tier: StorefrontTier): string {
+  return tier.priceLabel ?? STOREFRONT_COPY.walkbyCard;
+}
+
+export function storefrontReserveLabel(tier: StorefrontTier): string {
+  return `${storefrontCardName(tier.id)}, ${storefrontCardPriceLabel(tier)}. ${STOREFRONT_COPY.submit}`;
+}
+
+// Same blank check as storefrontText, kept local so this module does not import prefill.
+function storefrontFieldFilled(raw: string): boolean {
+  return raw.replace(/[\u0000-\u001F\u007F]/g, "").trim().length > 0;
+}
+
+export function storefrontFormProblems(input: {
+  tierId: StorefrontTierId | "";
+  hasSlot: boolean;
+  name: string;
+  business: string;
+  address: string;
+  email: string;
+  phone: string;
+}): string[] {
+  const problems: string[] = [];
+  if (!input.tierId) problems.push(STOREFRONT_COPY.pickTier);
+  if (!input.hasSlot) problems.push(STOREFRONT_COPY.pickSlot);
+  if (!storefrontFieldFilled(input.name)) problems.push(STOREFRONT_COPY.needName);
+  if (!storefrontFieldFilled(input.business)) problems.push(STOREFRONT_COPY.needBusiness);
+  if (input.tierId === "walkby" && !storefrontFieldFilled(input.address)) {
+    problems.push(STOREFRONT_COPY.needAddress);
+  }
+  if (!isStorefrontEmail(input.email)) problems.push(STOREFRONT_COPY.needEmail);
+  if (!isStorefrontPhone(input.phone)) problems.push(STOREFRONT_COPY.needPhone);
+  return problems;
+}
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
 
@@ -155,15 +213,18 @@ export function storefrontSizeNote(tier: StorefrontTier): string {
 
 export function storefrontSummary(input: StorefrontBookInput): string {
   const tier = storefrontTierById(input.tierId);
-  return [
+  const lines = [
     "STOREFRONT REQUEST. Flag to Geoffrey for Jobber.",
     `Business: ${input.business}.`,
-    `Type: ${input.businessType}.`,
-    `Address: ${input.address}.`,
+  ];
+  if (input.businessType) lines.push(`Type: ${input.businessType}.`);
+  if (input.address) lines.push(`Address: ${input.address}.`);
+  lines.push(
     storefrontSizeNote(tier),
     `Slot: ${input.slotLabel}.`,
-    `Contact: ${input.name}, ${input.email}, ${input.phone}.`,
-  ].join(" ");
+    `Contact: ${input.name}, ${input.email}, ${input.phone}.`
+  );
+  return lines.join(" ");
 }
 
 export function buildStorefrontBookQuery(input: StorefrontBookInput): URLSearchParams {
