@@ -311,6 +311,9 @@ export default function StorefrontBooking({
             <p data-storefront-price className="mt-2 text-[32px] font-semibold leading-none text-[#0D1B24]">
               {storefrontCardPriceLabel(selectedTier)}
             </p>
+            {selectedTier.distance ? (
+              <p className="mt-3 text-base text-[#243740]">{selectedTier.distance}</p>
+            ) : null}
             <p className="mt-3 text-base text-[#243740]">{STOREFRONT_COPY.visitLine}</p>
             <p className="mt-4 text-base text-[#243740]">{STOREFRONT_COPY.insured}</p>
           </div>
@@ -359,6 +362,8 @@ export default function StorefrontBooking({
                   key={tier.id}
                   data-storefront-tier={tier.id}
                   className={`flex min-h-11 cursor-pointer flex-col rounded-2xl border-2 px-4 py-4 ${
+                    tier.id === "walkby" ? "md:col-span-2 " : ""
+                  }${
                     selected
                       ? "border-[#0B5E63] bg-[#0F7C82] text-white"
                       : "border-[#E6DED4] bg-white text-[#0D1B24]"
@@ -379,8 +384,8 @@ export default function StorefrontBooking({
                   <span data-storefront-price className="mt-2 block text-[32px] font-semibold leading-none">
                     {storefrontCardPriceLabel(tier)}
                   </span>
-                  {tier.id === "tiny" ? (
-                    <span className="mt-2 block text-base leading-snug">{STOREFRONT_COPY.tinyNote}</span>
+                  {tier.distance ? (
+                    <span className="mt-2 block text-base leading-snug">{tier.distance}</span>
                   ) : null}
                 </label>
               );
