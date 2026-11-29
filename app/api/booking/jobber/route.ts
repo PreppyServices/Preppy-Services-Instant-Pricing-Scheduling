@@ -1,3 +1,5 @@
+import { waitUntil } from "@vercel/functions";
+
 import { handleJobberBooking, type JobberEnv } from "../../../../lib/jobberBooking";
 
 export const runtime = "nodejs";
@@ -10,6 +12,8 @@ function readEnv(): JobberEnv {
     JOBBER_REFRESH_TOKEN: process.env.JOBBER_REFRESH_TOKEN,
     JOBBER_API_VERSION: process.env.JOBBER_API_VERSION,
     BOOKING_ALERT_WEBHOOK_URL: process.env.BOOKING_ALERT_WEBHOOK_URL,
+    GABY_ROUTINE_WEBHOOK_SECRET: process.env.GABY_ROUTINE_WEBHOOK_SECRET,
+    GABY_ROUTINE_WEBHOOK_URL: process.env.GABY_ROUTINE_WEBHOOK_URL,
     VERCEL_URL: process.env.VERCEL_URL,
     VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL,
   };
@@ -19,6 +23,7 @@ export async function POST(request: Request): Promise<Response> {
   return handleJobberBooking(request, {
     env: readEnv(),
     fetch,
+    waitUntil,
     log: (line) => {
       console.log(line);
     },

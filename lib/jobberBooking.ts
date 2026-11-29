@@ -1,3 +1,5 @@
+import { relayToGaby, scheduleRelay, type GabyRelayEnv } from "./gabyRelay";
+
 const QUOTE_ORIGIN = "https://quote.preppyservices.com";
 const TEAM_SLUG = "preppyservices-projects";
 const PROJECT_SLUG = "preppy-services-instant-pricing-scheduling";
@@ -21,7 +23,7 @@ const CLOSED_REQUEST_STATUSES = new Set(["archived", "completed", "converted"]);
 export type BookingStatus = "ok" | "error" | "timeout";
 export type JobberResult = "synced" | "failed" | "disabled";
 
-export type JobberEnv = {
+export type JobberEnv = GabyRelayEnv & {
   JOBBER_SYNC_ENABLED?: string;
   JOBBER_CLIENT_ID?: string;
   JOBBER_CLIENT_SECRET?: string;
@@ -36,6 +38,7 @@ export type JobberDeps = {
   env: JobberEnv;
   fetch: typeof fetch;
   log?: (line: string) => void;
+  waitUntil?: (promise: Promise<unknown>) => void;
 };
 
 type ParsedBooking = {
@@ -183,6 +186,19 @@ function logSync(
       reason,
     })
   );
+}
+
+async function relayConfirmedIntake(deps: JobberDeps, booking: ParsedBooking): Promise<void> {
+  if (booking.status !== "ok") return;
+  const task = relayToGaby(deps.fetch, deps.env, {
+    source: "form",
+    type: "residential",
+    name: booking.name,
+    building: booking.building,
+    contact: booking.phone || booking.email,
+  });
+  const pending = scheduleRelay(deps.waitUntil, task);
+  if (pending) await pending;
 }
 
 async function postAlert(
@@ -554,6 +570,7 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
     if (!syncConfigured(deps.env)) {
       logSync(log, booking, "disabled", "disabled");
       await postAlert(deps.fetch, deps.env.BOOKING_ALERT_WEBHOOK_URL, booking, "disabled");
+      await relayConfirmedIntake(deps, booking);
       return json(202, { synced: false, reason: "disabled" });
     }
 
@@ -566,6 +583,7 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
     const jobber: JobberResult = result.ok ? "synced" : "failed";
     logSync(log, booking, jobber, result.reason);
     await postAlert(deps.fetch, deps.env.BOOKING_ALERT_WEBHOOK_URL, booking, jobber);
+    await relayConfirmedIntake(deps, booking);
     if (result.ok) return json(202, { synced: true, reason: result.reason });
     return json(202, { synced: false, reason: result.reason });
   } catch {
