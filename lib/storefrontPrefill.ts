@@ -1,7 +1,7 @@
 // Bid link prefill. Values are decoded by URLSearchParams, trimmed, and cut
 // at 120 characters. They stay plain text. escapeHtml is the HTML form of
 // the same text for any sink that would otherwise parse markup.
-// `size` is tiny, medium, large, or walkby. Anything else is ignored.
+// `size` is tiny, tinyfar, medium, large, or walkby. Anything else is ignored.
 
 import type { StorefrontTierId } from "./storefrontCopy";
 
@@ -64,6 +64,7 @@ export function matchStorefrontSize(raw: string | null | undefined): StorefrontT
   const cleaned = storefrontText(raw).toLowerCase();
   switch (cleaned) {
     case "tiny":
+    case "tinyfar":
     case "medium":
     case "large":
     case "walkby":

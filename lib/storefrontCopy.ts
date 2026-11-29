@@ -9,7 +9,7 @@ import type { UtmParams } from "./batchUtm";
 export const STOREFRONT_TITLE = "Storefront Glass Cleaning Plan | Preppy Services";
 
 export const STOREFRONT_DESCRIPTION =
-  "Monthly storefront glass cleaning in Miami. Tiny storefronts are $240 a month, medium storefronts are $400 a month, and large or flagship storefronts are $600 a month. Each plan is 4 visits a month, 3 exterior only and 1 inside and out. Larger or unclear sizes are priced after a walk by.";
+  "Monthly storefront glass cleaning in Miami. Tiny storefronts within about 200 meters of an existing Preppy account are $240 a month. Tiny storefronts more than about 200 meters away are $360 a month. Medium storefronts are $400 a month, and large or flagship storefronts are $600 a month. Each plan is 4 visits a month, 3 exterior only and 1 inside and out. Larger or unclear sizes are priced after a walk by.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
@@ -21,13 +21,23 @@ export const STOREFRONT_TIERS = {
     id: "tiny",
     name: "Tiny storefront",
     detail: "under about 22 ft of glass",
+    distance: "within about 200 meters of an existing Preppy account",
     priceLabel: "$240 a month",
     monthly: 240,
+  },
+  tinyfar: {
+    id: "tinyfar",
+    name: "Tiny storefront",
+    detail: "under about 22 ft of glass",
+    distance: "more than about 200 meters away",
+    priceLabel: "$360 a month",
+    monthly: 360,
   },
   medium: {
     id: "medium",
     name: "Medium storefront",
     detail: "about 25 to 45 ft of glass",
+    distance: null,
     priceLabel: "$400 a month",
     monthly: 400,
   },
@@ -35,6 +45,7 @@ export const STOREFRONT_TIERS = {
     id: "large",
     name: "Large storefront or flagship",
     detail: "about 50 ft of glass or more",
+    distance: null,
     priceLabel: "$600 a month",
     monthly: 600,
   },
@@ -42,6 +53,7 @@ export const STOREFRONT_TIERS = {
     id: "walkby",
     name: "Not sure / larger, price after a walk by",
     detail: "",
+    distance: null,
     priceLabel: null,
     monthly: null,
   },
@@ -49,6 +61,7 @@ export const STOREFRONT_TIERS = {
 
 export const STOREFRONT_TIER_LIST = [
   STOREFRONT_TIERS.tiny,
+  STOREFRONT_TIERS.tinyfar,
   STOREFRONT_TIERS.medium,
   STOREFRONT_TIERS.large,
   STOREFRONT_TIERS.walkby,
@@ -61,6 +74,8 @@ export function storefrontTierById(id: StorefrontTierId): StorefrontTier {
   switch (id) {
     case "tiny":
       return STOREFRONT_TIERS.tiny;
+    case "tinyfar":
+      return STOREFRONT_TIERS.tinyfar;
     case "medium":
       return STOREFRONT_TIERS.medium;
     case "large":
@@ -81,7 +96,6 @@ export const STOREFRONT_COPY = {
   method: "Trusted, careful glass and home care.",
   headline: "Storefront glass, one flat price.",
   visitLine: "4 visits a month. 3 exterior only and 1 inside and out.",
-  tinyNote: "For shops within about 200 meters of an account we already serve.",
   walkbyCard: "Walk by quote",
   addDetails: "Add details",
   photoAlt: "Glass shop front with palm trees and towers reflected in the panes.",
@@ -119,6 +133,7 @@ export const STOREFRONT_INFO_EMAIL = "info@preppyservices.com";
 export function storefrontCardName(id: StorefrontTierId): string {
   switch (id) {
     case "tiny":
+    case "tinyfar":
       return "Tiny";
     case "medium":
       return "Medium";
@@ -207,8 +222,10 @@ export function storefrontSizeNote(tier: StorefrontTier): string {
   if (tier.priceLabel == null || tier.monthly == null) {
     return `Size: ${tier.name}.`;
   }
-  const size = tier.detail ? `${tier.name}, ${tier.detail}` : tier.name;
-  return `Size: ${size}. Price: ${tier.priceLabel}.`;
+  const parts: string[] = [tier.name];
+  if (tier.detail) parts.push(tier.detail);
+  if (tier.distance) parts.push(tier.distance);
+  return `Size: ${parts.join(", ")}. Price: ${tier.priceLabel}.`;
 }
 
 export function storefrontSummary(input: StorefrontBookInput): string {

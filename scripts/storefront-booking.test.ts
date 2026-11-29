@@ -43,14 +43,17 @@ function booked(tierId: StorefrontTierId) {
 
 function sizeNote(tier: StorefrontTier): string {
   if (tier.monthly == null || tier.priceLabel == null) return `Size: ${tier.name}.`;
-  return `Size: ${tier.name}, ${tier.detail}. Price: ${tier.priceLabel}.`;
+  const parts: string[] = [tier.name];
+  if (tier.detail) parts.push(tier.detail);
+  if (tier.distance) parts.push(tier.distance);
+  return `Size: ${parts.join(", ")}. Price: ${tier.priceLabel}.`;
 }
 
 const tiny = STOREFRONT_TIER_LIST[0];
 check(tiny.id === "tiny" && tiny.monthly === 240, "tiny tier is $240");
 const params = booked("tiny");
 const summary =
-  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, under about 22 ft of glass. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
+  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, under about 22 ft of glass, within about 200 meters of an existing Preppy account. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
 const tinyPlan = "Tiny storefront, $240 a month, 4 visits a month, 3 exterior only and 1 inside and out";
 const tinyService = "Panther Coffee · Tiny storefront $240 · Flag to Geoffrey for Jobber";
 
@@ -166,6 +169,29 @@ check(
   medium.get("service") === "Panther Coffee · Medium storefront $400 · Flag to Geoffrey for Jobber",
   "medium service line is exact"
 );
+const far = booked("tinyfar");
+check(
+  far.get("plan") ===
+    "Tiny storefront, $360 a month, 4 visits a month, 3 exterior only and 1 inside and out",
+  "far tiny plan line is exact"
+);
+check(
+  far.get("service") === "Panther Coffee · Tiny storefront $360 · Flag to Geoffrey for Jobber",
+  "far tiny service line is exact"
+);
+check(
+  (far.get("notes") || "").includes(
+    "Size: Tiny storefront, under about 22 ft of glass, more than about 200 meters away. Price: $360 a month."
+  ),
+  "far tiny notes carry the distance and $360"
+);
+check(!(far.get("plan") || "").includes("$240"), "far tiny plan is not the near price");
+check(!(far.get("service") || "").includes("$240"), "far tiny service is not the near price");
+check(!(far.get("notes") || "").includes("$240"), "far tiny notes are not the near price");
+check(!(far.get("plan") || "").includes("$288"), "far tiny plan is not a discounted amount");
+check(!(far.get("notes") || "").includes("$288"), "far tiny notes are not a discounted amount");
+check(!(params.get("notes") || "").includes("$360"), "near tiny notes are not the far price");
+check(!(params.get("plan") || "").includes("$360"), "near tiny plan is not the far price");
 const large = booked("large");
 check(
   large.get("plan") ===

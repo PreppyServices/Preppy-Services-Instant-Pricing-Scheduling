@@ -63,7 +63,9 @@ check(readStorefrontPrefill("?type=Restaurant").businessType === "restaurant", "
 check(readStorefrontPrefill("?type=STOREFRONT").businessType === "", "type=storefront is not a business type");
 check(readStorefrontPrefill("?type=%3Ccafe%3E").businessType === "", "a tagged type does not preselect");
 
-check(readStorefrontPrefill("?size=tiny").size === "tiny", "size=tiny preselects tiny");
+check(readStorefrontPrefill("?size=tiny").size === "tiny", "size=tiny preselects the near tiny card");
+check(readStorefrontPrefill("?size=tinyfar").size === "tinyfar", "size=tinyfar preselects the far tiny card");
+check(readStorefrontPrefill("?size=TINYFAR").size === "tinyfar", "far tiny size is matched without case");
 check(readStorefrontPrefill("?size=medium").size === "medium", "size=medium preselects medium");
 check(readStorefrontPrefill("?size=LARGE").size === "large", "size is trimmed and matched without case");
 check(readStorefrontPrefill("?size=%20walkby%20").size === "walkby", "size=walkby preselects the walk by card");
@@ -119,6 +121,7 @@ const visible = [
   ...STOREFRONT_TIER_LIST.flatMap((tier) => [
     tier.name,
     tier.detail,
+    tier.distance ?? "",
     tier.priceLabel ?? "",
     storefrontCardName(tier.id),
     storefrontCardPriceLabel(tier),
@@ -137,15 +140,19 @@ check(!/workers/i.test(blob), "no workers comp claim");
 check(!/inside and outside every visit/i.test(blob), "visits are not inside and outside every time");
 check(!/inside and out every visit/i.test(blob), "visits are not inside and out every time");
 check(blob.includes("3 exterior only and 1 inside and out"), "the visit mix says exterior only");
-check(blob.includes("$240 a month"), "tiny storefront stays $240 a month");
+check(blob.includes("$240 a month"), "near tiny storefront stays $240 a month");
+check(blob.includes("$360 a month"), "far tiny storefront is $360 a month");
 check(blob.includes("$400 a month"), "medium storefront is $400 a month");
 check(blob.includes("$600 a month"), "large storefront is $600 a month");
+check(blob.includes("within about 200 meters of an existing Preppy account"), "near tiny distance label");
+check(blob.includes("more than about 200 meters away"), "far tiny distance label");
 check(blob.includes("Not sure / larger, price after a walk by"), "unclear sizes have a walk by option");
 check(blob.includes("under about 22 ft of glass"), "tiny size is on the page");
 check(blob.includes("about 25 to 45 ft of glass"), "medium size is on the page");
 check(blob.includes("about 50 ft of glass or more"), "large size is on the page");
 check(!blob.includes("20%"), "storefront copy has no percent discount");
-check(!blob.includes("$192"), "tiny storefront is not shown at a discount");
+check(!blob.includes("$192"), "near tiny storefront is not shown at a discount");
+check(!blob.includes("$288"), "far tiny storefront is not shown at a discount");
 check(!blob.includes("$320"), "medium storefront is not shown at a discount");
 check(!blob.includes("$480"), "large storefront is not shown at a discount");
 check(blob.includes("Trusted, careful glass and home care."), "the service line is plain care copy");
@@ -162,20 +169,36 @@ check(!/\d(?:\.\d)?\s*stars?/i.test(blob), "no star rating");
 check(!/review/i.test(blob), "no review count");
 check(!/rating/i.test(blob), "no rating");
 
-check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === "$240 a month", "the tiny card renders $240 a month");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === "$240 a month", "the near tiny card renders $240 a month");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tinyfar) === "$360 a month", "the far tiny card renders $360 a month");
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.medium) === "$400 a month", "the medium card renders $400 a month");
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.large) === "$600 a month", "the large card renders $600 a month");
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.walkby) === "Walk by quote", "the walk by card renders Walk by quote");
 check(
   storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === `$${STOREFRONT_TIERS.tiny.monthly} a month` &&
+    storefrontCardPriceLabel(STOREFRONT_TIERS.tinyfar) === `$${STOREFRONT_TIERS.tinyfar.monthly} a month` &&
     storefrontCardPriceLabel(STOREFRONT_TIERS.medium) === `$${STOREFRONT_TIERS.medium.monthly} a month` &&
     storefrontCardPriceLabel(STOREFRONT_TIERS.large) === `$${STOREFRONT_TIERS.large.monthly} a month`,
   "card prices come from the tier constants"
 );
-check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "tiny card name");
+check(STOREFRONT_TIERS.tiny.monthly === 240, "near tiny monthly amount stays 240");
+check(STOREFRONT_TIERS.tinyfar.monthly === 360, "far tiny monthly amount is 360");
+check(STOREFRONT_TIERS.medium.monthly === 400, "medium monthly amount stays 400");
+check(STOREFRONT_TIERS.large.monthly === 600, "large monthly amount stays 600");
+check(STOREFRONT_TIERS.walkby.monthly === null, "walk by has no monthly amount");
+check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "near tiny card name");
+check(storefrontCardName(STOREFRONT_TIERS.tinyfar.id) === "Tiny", "far tiny card name");
 check(storefrontCardName(STOREFRONT_TIERS.medium.id) === "Medium", "medium card name");
 check(storefrontCardName(STOREFRONT_TIERS.large.id) === "Large", "large card name");
 check(storefrontCardName(STOREFRONT_TIERS.walkby.id) === "Not sure", "walk by card name");
+check(
+  storefrontReserveLabel(STOREFRONT_TIERS.tiny) === "Tiny, $240 a month. Reserve my first visit",
+  "the near tiny reserve bar names the full price"
+);
+check(
+  storefrontReserveLabel(STOREFRONT_TIERS.tinyfar) === "Tiny, $360 a month. Reserve my first visit",
+  "the far tiny reserve bar names the full price"
+);
 check(
   storefrontReserveLabel(STOREFRONT_TIERS.medium) === "Medium, $400 a month. Reserve my first visit",
   "the reserve bar names the size and the full price"
@@ -184,7 +207,8 @@ check(
 const cardCopy = [
   STOREFRONT_COPY.headline,
   STOREFRONT_COPY.visitLine,
-  STOREFRONT_COPY.tinyNote,
+  STOREFRONT_TIERS.tiny.distance,
+  STOREFRONT_TIERS.tinyfar.distance,
   STOREFRONT_COPY.walkbyCard,
   STOREFRONT_COPY.addDetails,
   ...STOREFRONT_TIER_LIST.flatMap((tier) => [
@@ -199,17 +223,24 @@ check(
   "one visit line under the cards"
 );
 check(
-  STOREFRONT_COPY.tinyNote === "For shops within about 200 meters of an account we already serve.",
-  "tiny shops near an account we already serve"
+  STOREFRONT_TIERS.tiny.distance === "within about 200 meters of an existing Preppy account",
+  "near tiny shops stay at the existing account distance"
+);
+check(
+  STOREFRONT_TIERS.tinyfar.distance === "more than about 200 meters away",
+  "far tiny shops are more than about 200 meters away"
 );
 check(!cardCopy.includes("20%"), "card text has no percent discount");
 check(!/discount/i.test(cardCopy), "card text has no discount wording");
 check(!/20 percent/i.test(cardCopy), "card text has no spelled out percent discount");
-check(!cardCopy.includes("$192") && !cardCopy.includes("$320") && !cardCopy.includes("$480"), "card text is not a discounted amount");
+check(
+  !cardCopy.includes("$192") && !cardCopy.includes("$288") && !cardCopy.includes("$320") && !cardCopy.includes("$480"),
+  "card text is not a discounted amount"
+);
 
 check(booking.includes("{storefrontCardPriceLabel(tier)}"), "the cards render the shared price label");
 check(booking.includes("{STOREFRONT_COPY.headline}"), "the page renders the banner headline");
-check(booking.includes("{STOREFRONT_COPY.tinyNote}"), "the tiny card renders the distance note");
+check(booking.includes("{tier.distance}"), "the tiny cards render the distance label");
 check(booking.includes("{STOREFRONT_COPY.visitLine}"), "the page renders the visit line");
 check(booking.includes("storefront-glass-1200.webp"), "the banner uses the storefront glass photo");
 check(booking.includes("storefront-glass-1200.jpg"), "the banner keeps a jpeg fallback");
@@ -236,7 +267,11 @@ check(
 );
 check(
   storefrontFormProblems({ ...filled, tierId: "tiny", address: "" }).length === 0,
-  "tiny still books without an address"
+  "near tiny still books without an address"
+);
+check(
+  storefrontFormProblems({ ...filled, tierId: "tinyfar", address: "" }).length === 0,
+  "far tiny books without an address"
 );
 check(
   storefrontFormProblems(filled).every((line) => line !== STOREFRONT_COPY.pickType),
