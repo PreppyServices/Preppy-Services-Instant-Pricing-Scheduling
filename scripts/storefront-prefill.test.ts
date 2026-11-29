@@ -9,7 +9,12 @@ import {
   STOREFRONT_COPY,
   STOREFRONT_DESCRIPTION,
   STOREFRONT_TIER_LIST,
+  STOREFRONT_TIERS,
   STOREFRONT_TITLE,
+  storefrontCardName,
+  storefrontCardPriceLabel,
+  storefrontFormProblems,
+  storefrontReserveLabel,
 } from "../lib/storefrontCopy.ts";
 import { STOREFRONT_BUSINESS_TYPES } from "../lib/storefrontPrefill.ts";
 import {
@@ -58,6 +63,21 @@ check(readStorefrontPrefill("?type=Restaurant").businessType === "restaurant", "
 check(readStorefrontPrefill("?type=STOREFRONT").businessType === "", "type=storefront is not a business type");
 check(readStorefrontPrefill("?type=%3Ccafe%3E").businessType === "", "a tagged type does not preselect");
 
+check(readStorefrontPrefill("?size=tiny").size === "tiny", "size=tiny preselects tiny");
+check(readStorefrontPrefill("?size=medium").size === "medium", "size=medium preselects medium");
+check(readStorefrontPrefill("?size=LARGE").size === "large", "size is trimmed and matched without case");
+check(readStorefrontPrefill("?size=%20walkby%20").size === "walkby", "size=walkby preselects the walk by card");
+check(readStorefrontPrefill("?size=huge").size === "", "an unknown size is ignored");
+check(readStorefrontPrefill("?size=walk-by").size === "", "a hyphenated size is ignored");
+check(readStorefrontPrefill("?size=%3Cmedium%3E").size === "", "a tagged size is ignored");
+check(readStorefrontPrefill("").size === "", "a missing size does not invent a tier");
+check(
+  readStorefrontPrefill("?size=medium&biz=Panther%20Coffee&type=cafe").business === "Panther Coffee" &&
+    readStorefrontPrefill("?size=medium&biz=Panther%20Coffee&type=cafe").businessType === "cafe" &&
+    readStorefrontPrefill("?size=medium&biz=Panther%20Coffee&type=cafe").size === "medium",
+  "a size prefill keeps the business text sanitizing"
+);
+
 const home = storefrontHomeRedirect(
   new URLSearchParams("type=storefront&biz=Panther%20Coffee&addr=2390%20NW%202nd%20Ave&utm_source=bid")
 );
@@ -96,7 +116,14 @@ const visible = [
   STOREFRONT_DESCRIPTION,
   STOREFRONT_TITLE,
   ...STOREFRONT_BUSINESS_TYPES.map((type) => type.label),
-  ...STOREFRONT_TIER_LIST.flatMap((tier) => [tier.name, tier.detail, tier.priceLabel ?? ""]),
+  ...STOREFRONT_TIER_LIST.flatMap((tier) => [
+    tier.name,
+    tier.detail,
+    tier.priceLabel ?? "",
+    storefrontCardName(tier.id),
+    storefrontCardPriceLabel(tier),
+    storefrontReserveLabel(tier),
+  ]),
 ];
 for (const line of visible) {
   check(!DASH.test(line), `visible copy has a hyphen or dash: ${JSON.stringify(line)}`);
@@ -134,6 +161,87 @@ check((blob.match(/insured/gi) ?? []).length === 0, "visible copy does not use a
 check(!/\d(?:\.\d)?\s*stars?/i.test(blob), "no star rating");
 check(!/review/i.test(blob), "no review count");
 check(!/rating/i.test(blob), "no rating");
+
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === "$240 a month", "the tiny card renders $240 a month");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.medium) === "$400 a month", "the medium card renders $400 a month");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.large) === "$600 a month", "the large card renders $600 a month");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.walkby) === "Walk by quote", "the walk by card renders Walk by quote");
+check(
+  storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === `$${STOREFRONT_TIERS.tiny.monthly} a month` &&
+    storefrontCardPriceLabel(STOREFRONT_TIERS.medium) === `$${STOREFRONT_TIERS.medium.monthly} a month` &&
+    storefrontCardPriceLabel(STOREFRONT_TIERS.large) === `$${STOREFRONT_TIERS.large.monthly} a month`,
+  "card prices come from the tier constants"
+);
+check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "tiny card name");
+check(storefrontCardName(STOREFRONT_TIERS.medium.id) === "Medium", "medium card name");
+check(storefrontCardName(STOREFRONT_TIERS.large.id) === "Large", "large card name");
+check(storefrontCardName(STOREFRONT_TIERS.walkby.id) === "Not sure", "walk by card name");
+check(
+  storefrontReserveLabel(STOREFRONT_TIERS.medium) === "Medium, $400 a month. Reserve my first visit",
+  "the reserve bar names the size and the full price"
+);
+
+const cardCopy = [
+  STOREFRONT_COPY.headline,
+  STOREFRONT_COPY.visitLine,
+  STOREFRONT_COPY.tinyNote,
+  STOREFRONT_COPY.walkbyCard,
+  STOREFRONT_COPY.addDetails,
+  ...STOREFRONT_TIER_LIST.flatMap((tier) => [
+    storefrontCardName(tier.id),
+    storefrontCardPriceLabel(tier),
+    storefrontReserveLabel(tier),
+  ]),
+].join("\n");
+check(STOREFRONT_COPY.headline === "Storefront glass, one flat price.", "banner headline");
+check(
+  STOREFRONT_COPY.visitLine === "4 visits a month. 3 exterior only and 1 inside and out.",
+  "one visit line under the cards"
+);
+check(
+  STOREFRONT_COPY.tinyNote === "For shops within about 200 meters of an account we already serve.",
+  "tiny shops near an account we already serve"
+);
+check(!cardCopy.includes("20%"), "card text has no percent discount");
+check(!/discount/i.test(cardCopy), "card text has no discount wording");
+check(!/20 percent/i.test(cardCopy), "card text has no spelled out percent discount");
+check(!cardCopy.includes("$192") && !cardCopy.includes("$320") && !cardCopy.includes("$480"), "card text is not a discounted amount");
+
+check(booking.includes("{storefrontCardPriceLabel(tier)}"), "the cards render the shared price label");
+check(booking.includes("{STOREFRONT_COPY.headline}"), "the page renders the banner headline");
+check(booking.includes("{STOREFRONT_COPY.tinyNote}"), "the tiny card renders the distance note");
+check(booking.includes("{STOREFRONT_COPY.visitLine}"), "the page renders the visit line");
+check(booking.includes("storefront-glass-1200.webp"), "the banner uses the storefront glass photo");
+check(booking.includes("storefront-glass-1200.jpg"), "the banner keeps a jpeg fallback");
+check(!booking.includes("Loading mornings"), "the loading mornings text is gone");
+check(!booking.includes("tier.detail"), "the cards do not render the feet of glass size text");
+check(!booking.includes("20%"), "the storefront page source has no percent discount");
+check(!/discount/i.test(booking), "the storefront page source has no discount wording");
+const visitLineUses = booking.split("STOREFRONT_COPY.visitLine").length-1;
+check(visitLineUses >= 1 && visitLineUses <= 2, "the visit line is not repeated on every card");
+
+const filled = {
+  tierId: "medium" as const,
+  hasSlot: true,
+  name: "Alex",
+  business: "Panther Coffee",
+  address: "",
+  email: "alex@example.com",
+  phone: "3055550199",
+};
+check(storefrontFormProblems(filled).length === 0, "a priced card does not require an address or a business type");
+check(
+  storefrontFormProblems({ ...filled, tierId: "walkby" }).includes(STOREFRONT_COPY.needAddress),
+  "a walk by quote requires an address"
+);
+check(
+  storefrontFormProblems({ ...filled, tierId: "tiny", address: "" }).length === 0,
+  "tiny still books without an address"
+);
+check(
+  storefrontFormProblems(filled).every((line) => line !== STOREFRONT_COPY.pickType),
+  "business type stays optional"
+);
 
 if (failures.length) {
   console.error(failures.join("\n"));
