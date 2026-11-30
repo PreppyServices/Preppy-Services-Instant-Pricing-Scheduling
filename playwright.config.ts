@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3456;
+const preview = process.env.PREVIEW_BASE_URL?.trim();
 
 export default defineConfig({
   testDir: "tests",
@@ -12,14 +13,16 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     channel: "chrome",
-    baseURL: `http://127.0.0.1:${PORT}`,
+    baseURL: preview || `http://127.0.0.1:${PORT}`,
     viewport: { width: 390, height: 844 },
     locale: "en-US",
   },
-  webServer: {
-    command: `npx next dev --port ${PORT}`,
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: true,
-    timeout: 180_000,
-  },
+  webServer: preview
+    ? undefined
+    : {
+        command: `npx next dev --port ${PORT}`,
+        url: `http://127.0.0.1:${PORT}`,
+        reuseExistingServer: true,
+        timeout: 180_000,
+      },
 });

@@ -114,6 +114,8 @@ const newCopy = [
   "Email us and we'll place you.",
   "or email us.",
   "Next opening: {label}",
+  "Search your building.",
+  "Open times",
   "Próximo horario: {label}",
   "Prochain créneau: {label}",
 ];

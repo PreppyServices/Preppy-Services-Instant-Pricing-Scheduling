@@ -1,10 +1,12 @@
 // Batch-link attribution for the quote widget.
 //
 // SMS links carry utm_source, utm_medium, utm_campaign, utm_content, and
-// sometimes utm_term. The widget keeps those values for the browser tab and
+// sometimes utm_term. Ad clicks can also carry fbclid or gclid. The widget
+// keeps those values for the browser tab, keeps a copy for 14 days, and
 // sends them with the residential booking. The Apps Script engine has no
 // separate notes column, so the same values are also appended to plan and
 // service, which is where unit, price, and resident notes already travel.
+// Names, emails, and phones are never stored in this object.
 
 export const UTM_KEYS = [
   "utm_source",
@@ -14,16 +16,25 @@ export const UTM_KEYS = [
   "utm_term",
 ] as const;
 
+export const CLICK_KEYS = ["fbclid", "gclid"] as const;
+
+export const ATTRIBUTION_KEYS = [...UTM_KEYS, ...CLICK_KEYS] as const;
+
 export type UtmKey = (typeof UTM_KEYS)[number];
-export type UtmParams = Partial<Record<UtmKey, string>>;
+export type ClickKey = (typeof CLICK_KEYS)[number];
+export type AttributionKey = (typeof ATTRIBUTION_KEYS)[number];
+export type UtmParams = Partial<Record<AttributionKey, string>>;
 
 export const UTM_STORAGE_KEY = "preppy_utm";
+export const UTM_DURABLE_KEY = "preppy_utm_14d";
+export const UTM_DURABLE_MS = 14 * 24 * 60 * 60 * 1000;
 
 const MAX_UTM_LENGTH = 80;
 
 export type UtmStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 };
 
 export function sanitizeUtmValue(raw: string | null | undefined): string | null {
@@ -47,7 +58,7 @@ export function readUtmSearch(search: string): UtmParams {
     if (!byKey.has(normal)) byKey.set(normal, value);
   }
   const out: UtmParams = {};
-  for (const key of UTM_KEYS) {
+  for (const key of ATTRIBUTION_KEYS) {
     const value = sanitizeUtmValue(byKey.get(key) ?? null);
     if (value) out[key] = value;
   }
@@ -55,7 +66,7 @@ export function readUtmSearch(search: string): UtmParams {
 }
 
 export function hasUtm(utm: UtmParams): boolean {
-  return UTM_KEYS.some((key) => !!utm[key]);
+  return ATTRIBUTION_KEYS.some((key) => !!utm[key]);
 }
 
 export function parseStoredUtm(raw: string | null): UtmParams {
@@ -64,7 +75,7 @@ export function parseStoredUtm(raw: string | null): UtmParams {
     const data = JSON.parse(raw) as Record<string, unknown>;
     if (!data || typeof data !== "object") return {};
     const out: UtmParams = {};
-    for (const key of UTM_KEYS) {
+    for (const key of ATTRIBUTION_KEYS) {
       const value = sanitizeUtmValue(typeof data[key] === "string" ? data[key] : null);
       if (value) out[key] = value;
     }
@@ -86,27 +97,90 @@ export function readSessionUtm(storage: UtmStorage | null): UtmParams {
 export function writeSessionUtm(storage: UtmStorage | null, utm: UtmParams): void {
   if (!storage || !hasUtm(utm)) return;
   try {
-    const payload: UtmParams = {};
-    for (const key of UTM_KEYS) {
-      if (utm[key]) payload[key] = utm[key];
-    }
+    const payload = copyAttribution(utm);
+    if (!hasUtm(payload)) return;
     storage.setItem(UTM_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Private mode and blocked storage should not stop a quote.
   }
 }
 
+function copyAttribution(utm: UtmParams): UtmParams {
+  const payload: UtmParams = {};
+  for (const key of ATTRIBUTION_KEYS) {
+    const value = sanitizeUtmValue(utm[key]);
+    if (value) payload[key] = value;
+  }
+  return payload;
+}
+
+function dropStored(storage: UtmStorage, key: string) {
+  try {
+    if (typeof storage.removeItem === "function") storage.removeItem(key);
+    else storage.setItem(key, "");
+  } catch {
+    // Private mode and blocked storage should not stop a quote.
+  }
+}
+
+export function writeDurableUtm(storage: UtmStorage | null, utm: UtmParams, now: number): void {
+  if (!storage) return;
+  const payload = copyAttribution(utm);
+  if (!hasUtm(payload)) return;
+  try {
+    storage.setItem(UTM_DURABLE_KEY, JSON.stringify({ ...payload, capturedAt: now }));
+  } catch {
+    // Private mode and blocked storage should not stop a quote.
+  }
+}
+
+export function readDurableUtm(storage: UtmStorage | null, now: number): UtmParams {
+  if (!storage) return {};
+  let raw: string | null;
+  try {
+    raw = storage.getItem(UTM_DURABLE_KEY);
+  } catch {
+    return {};
+  }
+  if (!raw) return {};
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const capturedAt = data && typeof data === "object" ? data.capturedAt : null;
+    const fresh =
+      typeof capturedAt === "number" && Number.isFinite(capturedAt) && now - capturedAt <= UTM_DURABLE_MS;
+    if (!fresh) {
+      dropStored(storage, UTM_DURABLE_KEY);
+      return {};
+    }
+    return parseStoredUtm(raw);
+  } catch {
+    dropStored(storage, UTM_DURABLE_KEY);
+    return {};
+  }
+}
+
 /**
- * Landing URL wins when it carries any UTM value. A later in-page load with
- * no UTM params keeps the values already stored for this tab.
+ * Landing URL wins when it carries any UTM or click id value. A later load in
+ * this tab with no query string keeps the session batch. A new tab uses the
+ * 14 day copy when it is not older than 14 days.
  */
-export function captureLandingUtm(search: string, storage: UtmStorage | null): UtmParams {
+export function captureLandingUtm(
+  search: string,
+  storage: UtmStorage | null,
+  durable: UtmStorage | null = null,
+  now: number = Date.now()
+): UtmParams {
   const fromUrl = readUtmSearch(search);
   if (hasUtm(fromUrl)) {
     writeSessionUtm(storage, fromUrl);
+    writeDurableUtm(durable, fromUrl, now);
     return fromUrl;
   }
-  return readSessionUtm(storage);
+  const session = readSessionUtm(storage);
+  if (hasUtm(session)) return session;
+  const restored = readDurableUtm(durable, now);
+  if (hasUtm(restored)) writeSessionUtm(storage, restored);
+  return restored;
 }
 
 /** Drop a UTM value that is actually the resident's name, email, or phone. */
@@ -120,7 +194,7 @@ export function utmSafeForRecord(
       .filter((value) => value.length > 0)
   );
   const out: UtmParams = {};
-  for (const key of UTM_KEYS) {
+  for (const key of ATTRIBUTION_KEYS) {
     const value = sanitizeUtmValue(utm[key]);
     if (!value) continue;
     if (banned.has(value.trim().toLowerCase())) continue;
@@ -130,7 +204,7 @@ export function utmSafeForRecord(
 }
 
 export function utmNote(utm: UtmParams): string {
-  return UTM_KEYS.filter((key) => utm[key])
+  return ATTRIBUTION_KEYS.filter((key) => utm[key])
     .map((key) => `${key} ${utm[key]}`)
     .join(" · ");
 }
@@ -142,7 +216,7 @@ export function applyUtmToService(service: string, utm: UtmParams): string {
 }
 
 export function applyUtmToParams(params: URLSearchParams, utm: UtmParams): void {
-  for (const key of UTM_KEYS) {
+  for (const key of ATTRIBUTION_KEYS) {
     const value = utm[key];
     if (value) params.set(key, value);
   }

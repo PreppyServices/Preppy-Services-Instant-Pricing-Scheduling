@@ -172,16 +172,16 @@ check(
 const far = booked("tinyfar");
 check(
   far.get("plan") ===
-    "Tiny storefront, $360 a month, 4 visits a month, 3 exterior only and 1 inside and out",
-  "far tiny plan line is exact"
+    "Small storefront, $360 a month, 4 visits a month, 3 exterior only and 1 inside and out",
+  "small plan line is exact"
 );
 check(
-  far.get("service") === "Panther Coffee · Tiny storefront $360 · Flag to Geoffrey for Jobber",
-  "far tiny service line is exact"
+  far.get("service") === "Panther Coffee · Small storefront $360 · Flag to Geoffrey for Jobber",
+  "small service line is exact"
 );
 check(
   (far.get("notes") || "").includes(
-    "Size: Tiny storefront, under about 22 ft of glass, more than about 200 meters away. Price: $360 a month."
+    "Size: Small storefront, under about 22 ft of glass, more than about 200 meters away. Price: $360 a month."
   ),
   "far tiny notes carry the distance and $360"
 );

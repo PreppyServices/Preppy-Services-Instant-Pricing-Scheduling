@@ -111,19 +111,19 @@ export const FLYER_ASSETS: Record<
     src: "/preppy-mirrored-holiday-card.jpg",
     width: 1080,
     height: 1350,
-    alt: "Preppy Services holiday balcony cleaning. Spotless balcony glass before guests arrive. Glass, floors, frames, and railing. 20% deal applied. Select your property and line for price at quote.preppyservices.com.",
+    alt: "Preppy Services holiday balcony cleaning. Spotless balcony glass before guests arrive. Glass, floors, frames, and railing. 20% off for new balcony clients only, through December 31. Select your property and line for price at quote.preppyservices.com.",
   },
   sunset: {
     src: "/flyers/real_edgewater_sunset_holiday_card.jpg",
     width: 1080,
     height: 1350,
-    alt: "Real Edgewater sunset balcony over Biscayne Bay. Preppy Services holiday balcony glass, 20% off the first visit. Instant balcony pricing at quote.preppyservices.com.",
+    alt: "Real Edgewater sunset balcony over Biscayne Bay. Preppy Services holiday balcony glass. 20% off for new balcony clients only, through December 31. Instant balcony pricing at quote.preppyservices.com.",
   },
   daylight: {
     src: "/flyers/real_edgewater_daylight_holiday_card.jpg",
     width: 1080,
     height: 1350,
-    alt: "Real Edgewater daylight balcony over Biscayne Bay. Preppy Services November newsletter offer, 20% off the first visit. Instant balcony pricing at quote.preppyservices.com.",
+    alt: "Real Edgewater daylight balcony over Biscayne Bay. Preppy Services November newsletter offer. 20% off for new balcony clients only, through December 31. Instant balcony pricing at quote.preppyservices.com.",
   },
 };
 

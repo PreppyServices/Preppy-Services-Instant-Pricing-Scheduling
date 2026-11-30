@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 function readEnv(): JobberEnv {
   return {
     JOBBER_SYNC_ENABLED: process.env.JOBBER_SYNC_ENABLED,
+    JOBBER_BOOKING_WRITE_ENABLED: process.env.JOBBER_BOOKING_WRITE_ENABLED,
     JOBBER_CLIENT_ID: process.env.JOBBER_CLIENT_ID,
     JOBBER_CLIENT_SECRET: process.env.JOBBER_CLIENT_SECRET,
     JOBBER_REFRESH_TOKEN: process.env.JOBBER_REFRESH_TOKEN,

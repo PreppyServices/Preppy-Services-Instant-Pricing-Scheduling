@@ -20,6 +20,7 @@ import {
   utmSafeForRecord,
   type UtmParams,
 } from "../lib/batchUtm";
+import { emitQuotePixel, type QuotePixelMoment } from "../lib/metaPixel";
 import {
   FLYER_ASSETS,
   firstServicePrice,
@@ -31,6 +32,14 @@ import {
 } from "../lib/introPricing";
 import { quotesByUnit, resolveUnitQuote, type PricedSource } from "../lib/lineResolver";
 import { SCHEDULER_EXEC_URL } from "../lib/schedulerExec";
+import {
+  BOOKING_CHANGES_LINE,
+  BUILDING_ACCESS_COPY,
+  bookedServiceSummary,
+  buildingAccessEmail,
+  splitVisitLabel,
+} from "../lib/buildingAccess";
+import BuildingAccessCard from "./BuildingAccessCard";
 import HolidayFlyer from "./HolidayFlyer";
 /**
  * Preppy Services — Luxury Quote Widget
@@ -40,10 +49,12 @@ import HolidayFlyer from "./HolidayFlyer";
  *   ?b=Paraiso+Bay         Building name (case-insensitive, URL-encoded).
  *   ?building=paraiso-bay  Same match, including a slug where spaces, plus
  *                          signs, underscores, and hyphens are the same.
+ *                          preppyservices.com posts this param (gran-paraiso).
  *                          A catalog match skips the landing card, locks that
  *                          building, and opens the line picker. Change building
- *                          returns to the landing flow. An unknown name keeps
- *                          the normal flow.
+ *                          returns to the landing flow. An unknown or empty
+ *                          name keeps the search empty. It never falls back to
+ *                          1000 Museum or the first catalog building.
  *   ?line=04               Unit line within the building (must exist in pricing).
  *                          A PH code such as PH4 quotes that penthouse line
  *                          when the building has it, and never the numeric line.
@@ -68,9 +79,11 @@ import HolidayFlyer from "./HolidayFlyer";
  *   ?lang=en|es|fr         Override display language. Falls back to navigator.language.
  *   ?utm_source=           Batch attribution. Also utm_medium, utm_campaign,
  *   ?utm_medium=           utm_content, and utm_term. Captured on landing,
- *   ?utm_campaign=         kept for the browser tab, and sent with the booking.
- *   ?utm_content=
+ *   ?utm_campaign=         kept for this tab and for 14 days on this browser,
+ *   ?utm_content=          and sent with the booking.
  *   ?utm_term=
+ *   ?fbclid=               Meta click id. Same capture and the same booking
+ *   ?gclid=                fields as the batch. Google click id.
  *
  * Example morning-text links:
  *   Glass:   https://preppyservices.com/?b=Paraiso+Bay&line=04&unit=3204&lead=A1042&name=Alex
@@ -97,6 +110,9 @@ import HolidayFlyer from "./HolidayFlyer";
  *   updated `pricing` object and `verifiedBuildings` array — nothing else."
  */
 
+import { loadJobberBusy } from "../lib/jobberBusyClient";
+import { BOOKING_WINDOW_MIN, BUSY_BUFFER_MIN, removeBusySlots } from "../lib/jobberBusy";
+import { OFFER_COPY } from "../lib/offerCopy";
 import { isBookableSlot, nextBookableSlot, reserveDecision } from "../lib/slotRules";
 import { track } from "@vercel/analytics";
 import * as React from "react";
@@ -133,7 +149,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "badge.custom": "Custom Job — Direct Quote",
     "selectResidence": "Select Residence",
     "building.change": "Change building",
-    "search.placeholder": "Search by building name…",
+    "search.placeholder": "Search your building.",
     "search.footer": "{count} residences · Type to filter",
     "unit.labelWithUnit": "Unit {unit} — Line",
     "unit.label": "Select Unit / Line",
@@ -170,14 +186,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.interiorAddon": "Interior glass (sliders and windows)",
     "price.estimated": "Estimated total",
     "price.nextOpening": "Next opening: {label}",
+    "slots.inline": "Open times",
     "price.regular": "Regular",
     "price.firstService": "First service",
-    "price.firstServiceNote": "New-customer pricing · 20% off",
+    "price.firstServiceNote": OFFER_COPY.en,
     "intro.toggle": "First service / new customer",
-    "intro.toggle.sub": "20% off balcony glass",
+    "intro.toggle.sub": OFFER_COPY.en,
     "intro.on": "On",
     "intro.off": "Off",
-    "discount.deal": "✓ 20% Deal Applied",
+    "discount.deal": OFFER_COPY.en,
     "discount.offer": "November Newsletter Offer · Glass · Floors · Frames · Railing",
     "discount.offerShort": "Glass · Floors · Frames · Railing",
     "discount.heading": "Select Your Property & Line for Price",
@@ -243,7 +260,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "badge.custom": "Trabajo a Medida — Cotización Directa",
     "selectResidence": "Seleccione Residencia",
     "building.change": "Cambiar edificio",
-    "search.placeholder": "Buscar por nombre del edificio…",
+    "search.placeholder": "Busque su edificio.",
     "search.footer": "{count} residencias · Escriba para filtrar",
     "unit.labelWithUnit": "Unidad {unit} — Línea",
     "unit.label": "Seleccionar Unidad / Línea",
@@ -279,14 +296,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.interiorAddon": "Cristal interior (correderas y ventanas)",
     "price.estimated": "Total estimado",
     "price.nextOpening": "Próximo horario: {label}",
+    "slots.inline": "Horarios libres",
     "price.regular": "Regular",
     "price.firstService": "Primer servicio",
-    "price.firstServiceNote": "Precio para clientes nuevos · 20% de descuento",
+    "price.firstServiceNote": OFFER_COPY.es,
     "intro.toggle": "Primer servicio / cliente nuevo",
-    "intro.toggle.sub": "20% de descuento en cristal de balcón",
+    "intro.toggle.sub": OFFER_COPY.es,
     "intro.on": "Sí",
     "intro.off": "No",
-    "discount.deal": "✓ 20% de oferta aplicada",
+    "discount.deal": OFFER_COPY.es,
     "discount.offer": "Oferta del boletín de noviembre · Cristal · Pisos · Marcos · Barandal",
     "discount.offerShort": "Cristal · Pisos · Marcos · Barandal",
     "discount.heading": "Seleccione su propiedad y línea para ver el precio",
@@ -352,7 +370,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "badge.custom": "Travail Sur Mesure — Devis Direct",
     "selectResidence": "Sélectionner la Résidence",
     "building.change": "Changer de bâtiment",
-    "search.placeholder": "Rechercher par nom de bâtiment…",
+    "search.placeholder": "Cherchez votre bâtiment.",
     "search.footer": "{count} résidences · Tapez pour filtrer",
     "unit.labelWithUnit": "Unité {unit} — Ligne",
     "unit.label": "Sélectionner Unité / Ligne",
@@ -388,14 +406,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.interiorAddon": "Verre intérieur (baies coulissantes et fenêtres)",
     "price.estimated": "Total estimé",
     "price.nextOpening": "Prochain créneau: {label}",
+    "slots.inline": "Horaires libres",
     "price.regular": "Tarif habituel",
     "price.firstService": "Premier service",
-    "price.firstServiceNote": "Tarif nouveau client · 20 % de réduction",
+    "price.firstServiceNote": OFFER_COPY.fr,
     "intro.toggle": "Premier service / nouveau client",
-    "intro.toggle.sub": "20 % de réduction sur le verre de balcon",
+    "intro.toggle.sub": OFFER_COPY.fr,
     "intro.on": "Oui",
     "intro.off": "Non",
-    "discount.deal": "✓ Offre de 20 % appliquée",
+    "discount.deal": OFFER_COPY.fr,
     "discount.offer": "Offre newsletter de novembre · Verre · Sols · Cadres · Garde-corps",
     "discount.offerShort": "Verre · Sols · Cadres · Garde-corps",
     "discount.heading": "Sélectionnez votre propriété et votre ligne pour le prix",
@@ -472,6 +491,21 @@ function safeTrack(name: string, data?: TrackData) {
   }
 }
 
+function safeQuotePixel(moment: QuotePixelMoment, value: number | null = null) {
+  if (typeof window === "undefined") return;
+  try {
+    emitQuotePixel(
+      window,
+      process.env.NEXT_PUBLIC_META_PIXEL_ID,
+      moment,
+      value,
+      typeof document === "undefined" ? null : document
+    );
+  } catch {
+    // A pixel must never block a quote.
+  }
+}
+
 function bookFailureReason(err: unknown): "timeout" | "script-error" | "not-ok" {
   const message = err instanceof Error ? err.message : "";
   switch (message) {
@@ -509,6 +543,37 @@ function notifyJobber(payload: Record<string, unknown>) {
     void pending.catch(() => {});
   } catch {
     // The visitor never sees a sync error.
+  }
+}
+
+function reportQuoteEvent(
+  event: "quote_start" | "booking_confirmed",
+  buildingName: string,
+  line: string
+) {
+  try {
+    const body: {
+      event: "quote_start" | "booking_confirmed";
+      ts: string;
+      building?: string;
+      line?: string;
+    } = {
+      event,
+      ts: new Date().toISOString(),
+    };
+    const buildingValue = buildingName.trim();
+    const lineValue = line.trim();
+    if (buildingValue) body.building = buildingValue;
+    if (lineValue) body.line = lineValue;
+    const pending = fetch("/api/events", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    void pending.catch(() => {});
+  } catch {
+    // A log failure must not block the booking.
   }
 }
 
@@ -782,16 +847,27 @@ export default function PreppyLuxuryWidget() {
   const unitNumber = initialParams.unit;
   const leadId = initialParams.lead;
   const customerName = initialParams.name;
-  // First landing with UTM params wins. A building change or a later load in
-  // this tab that drops the query string still uses the stored batch.
+  // First landing with UTM or click ids wins. A later load in this tab that
+  // drops the query string still uses the session batch, then a 14 day copy.
   const [batchUtm] = React.useState<UtmParams>(() => {
     if (typeof window === "undefined") return {};
     try {
-      return captureLandingUtm(window.location.search, window.sessionStorage);
+      let durable: Storage | null = null;
+      try {
+        durable = window.localStorage;
+      } catch {
+        durable = null;
+      }
+      return captureLandingUtm(window.location.search, window.sessionStorage, durable);
     } catch {
       return {};
     }
   });
+
+  React.useEffect(() => {
+    safeQuotePixel("page_load");
+  }, []);
+
   // Building captured on first render, including a ?b= / ?building= deep link.
   // The line-sync effect must not clear that selection on mount.
   const deepLinkBuildingRef = React.useRef(building);
@@ -815,7 +891,7 @@ export default function PreppyLuxuryWidget() {
   const [slotState, setSlotState] = React.useState<"idle" | "loading" | "loaded" | "error">("idle");
   const [slots, setSlots] = React.useState<SchedSlot[]>([]);
   const [chosenSlot, setChosenSlot] = React.useState<{ start: string; label: string } | null>(null);
-  const [signer, setSigner] = React.useState<string>("");
+  const [signer, setSigner] = React.useState<string>((initialParams.name || "").trim());
   const [contactEmail, setContactEmail] = React.useState<string>("");
   const [contactPhone, setContactPhone] = React.useState<string>("");
   const [bookState, setBookState] = React.useState<
@@ -824,8 +900,11 @@ export default function PreppyLuxuryWidget() {
     "idle"
   );
   const [confirmedLabel, setConfirmedLabel] = React.useState<string>("");
-  const [fullUnit, setFullUnit] = React.useState<string>("");
+  const [bookedServices, setBookedServices] = React.useState<string>("");
+  const [bookedPrice, setBookedPrice] = React.useState<string>("");
+  const [fullUnit, setFullUnit] = React.useState<string>((initialParams.unit || "").trim());
   const [notes, setNotes] = React.useState<string>("");
+  const [buildingNotifyAck, setBuildingNotifyAck] = React.useState(false);
 
   const currentBuilding = pricing[building];
   const usesUnitQuote = quotesByUnit(currentBuilding);
@@ -861,7 +940,9 @@ export default function PreppyLuxuryWidget() {
 
   const filteredBuildings = React.useMemo(() => {
     const q = buildingQuery.trim().toLowerCase();
-    if (!q) return buildings;
+    // An empty search stays empty. The catalog is not offered as a default,
+    // so the first name (1000 Museum) is never a prefilled suggestion.
+    if (!q) return [];
     return buildings.filter((n) => n.toLowerCase().includes(q));
   }, [buildingQuery, buildings]);
 
@@ -888,6 +969,22 @@ export default function PreppyLuxuryWidget() {
       setBandPrice(null);
       setCallForQuote(attempt.status === "call");
       return;
+    }
+
+    // A typed unit maps the line, so the resident does not have to open the
+    // line list. The URL unit still uses the path below.
+    const typedUnit = unitDraft.trim();
+    const urlUnit = (unitNumber || "").trim();
+    if (typedUnit && typedUnit !== urlUnit) {
+      const attempt = resolveUnitQuote(building, typedUnit, pricing);
+      if (attempt.status === "priced") {
+        setUnitLine(attempt.line);
+        setLineSource(attempt.source);
+        const catalogHit = pricing[building]?.lines[attempt.line];
+        setBandPrice(catalogHit === undefined ? attempt.regular : null);
+        setCallForQuote(false);
+        return;
+      }
     }
 
     // ?line= is applied as initial state. Clearing it on mount left
@@ -944,9 +1041,25 @@ export default function PreppyLuxuryWidget() {
   }, [building]);
 
   React.useEffect(() => {
+    const next = unitDraft.trim();
+    if (!next) return;
+    setFullUnit(next);
+  }, [unitDraft]);
+
+  React.useEffect(() => {
     if (!building || total == null) return;
     safeTrack("price_shown", { building, line: unitLine || "", intro: glassIntro });
+    if (unitLine) safeQuotePixel("price_shown", total);
   }, [building, unitLine, glassIntro, total]);
+
+  const quoteStartKey = React.useRef("");
+  React.useEffect(() => {
+    if (serviceType !== "glass" || !building || total == null) return;
+    const key = `${building}\n${unitLine}`;
+    if (quoteStartKey.current === key) return;
+    quoteStartKey.current = key;
+    reportQuoteEvent("quote_start", building, unitLine);
+  }, [serviceType, building, unitLine, total]);
 
   const unlockBuilding = React.useCallback(() => {
     setBuildingLocked(false);
@@ -1002,10 +1115,18 @@ export default function PreppyLuxuryWidget() {
     setChosenSlot(null);
     setBookState(notice === "closed" ? "closed" : "idle");
     try {
-      const data = await preppyJsonp(SCHEDULER_EXEC_URL + "?mode=availability");
+      const [data, busyBlocks] = await Promise.all([
+        preppyJsonp(SCHEDULER_EXEC_URL + "?mode=availability"),
+        loadJobberBusy("/api/availability/busy"),
+      ]);
       if (requestId !== slotRequest.current) return;
       if (data && data.ok && Array.isArray(data.slots)) {
-        setSlots(data.slots as SchedSlot[]);
+        const offered = data.slots as SchedSlot[];
+        setSlots(
+          busyBlocks
+            ? removeBusySlots(offered, busyBlocks, BOOKING_WINDOW_MIN, BUSY_BUFFER_MIN)
+            : offered
+        );
         setSlotState("loaded");
       } else {
         setSlotState("error");
@@ -1020,6 +1141,7 @@ export default function PreppyLuxuryWidget() {
     if (!building) return;
     safeTrack("check_availability", { building });
     setSchedOpen(true);
+    setBuildingNotifyAck(false);
     setSigner((prev) => prev || customerName || "");
     setFullUnit((prev) => prev || activeUnit || "");
     handleBookingClick();
@@ -1047,7 +1169,8 @@ export default function PreppyLuxuryWidget() {
     signer.trim().length >= 2 &&
     phoneDigits.length >= 10 &&
     emailOk &&
-    fullUnit.trim().length >= 1;
+    fullUnit.trim().length >= 1 &&
+    buildingNotifyAck;
 
   const reserveSlot = React.useCallback(async () => {
     if (!chosenSlot || !canBook) return;
@@ -1103,13 +1226,16 @@ export default function PreppyLuxuryWidget() {
       phone,
       notes: note,
       utm: batchUtm,
+      buildingNotifyAck: true,
     };
     safeTrack("booking_submitted");
     try {
+      safeQuotePixel("book_sent");
       const res = await preppyJsonp(SCHEDULER_EXEC_URL + "?" + p.toString());
       if (res && res.ok) {
         const bookingId = typeof res.bookingId === "string" ? res.bookingId : "";
         safeTrack("booking_ok", { bookingId });
+        reportQuoteEvent("booking_confirmed", building, unitLine);
         notifyJobber({
           ...jobberBase,
           bookingId: bookingId || null,
@@ -1117,6 +1243,21 @@ export default function PreppyLuxuryWidget() {
           slot: typeof res.label === "string" && res.label ? res.label : chosenSlot.label,
         });
         setConfirmedLabel(res.label || chosenSlot.label);
+        setBookedServices(
+          bookedServiceSummary({
+            serviceType,
+            intro: glassIntro,
+            interior: includeInterior,
+            labels: {
+              exterior: t("price.exterior"),
+              firstService: t("price.firstService"),
+              interior: t("price.interiorAddon"),
+              custom: t("service.custom.title"),
+            },
+          })
+        );
+        setBookedPrice(total != null ? `$${total}` : "");
+        safeQuotePixel("book_confirmed", total);
         setBookState("done");
       } else if (res && res.reason === "slot_taken") {
         safeTrack("booking_taken");
@@ -1145,6 +1286,8 @@ export default function PreppyLuxuryWidget() {
     unitLine,
     total,
     glassIntro,
+    includeInterior,
+    t,
     contactEmail,
     contactPhone,
     leadId,
@@ -1166,6 +1309,12 @@ export default function PreppyLuxuryWidget() {
       ? nextBookableSlot(slots, Date.now())
       : null;
   const nextOpening = prefetchedOpening && prefetchedOpening.label.trim() ? prefetchedOpening : null;
+  const inlineSlots =
+    serviceType === "glass" && building && total != null && slotState === "loaded"
+      ? [...visibleSlots].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 8)
+      : [];
+  const nameOnFile = (customerName || "").trim().length >= 2;
+  const unitFromEntry = unitDraft.trim().length >= 1 || (initialParams.unit || "").trim().length >= 1;
   const bookingMailto = `mailto:${INFO_EMAIL}?subject=${encodeURIComponent("Booking request")}&body=${encodeURIComponent(
     [
       `Slot: ${chosenSlot?.label || ""}`,
@@ -1315,8 +1464,8 @@ export default function PreppyLuxuryWidget() {
                   className="h-12 w-12 shrink-0 rounded-[14px] shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
                 />
                 <div className="min-w-0">
-                  <div className="inline-flex items-center rounded-full border border-[#C5A572]/80 bg-[#1A1408] px-3 py-1">
-                    <span className="text-[13px] font-semibold tracking-tight text-[#F2E5BE]">
+                  <div className="inline-flex max-w-full items-center rounded-2xl border border-[#C5A572]/80 bg-[#1A1408] px-3 py-1.5">
+                    <span className="text-left text-[13px] font-semibold leading-snug tracking-tight text-[#F2E5BE]">
                       {t("discount.deal")}
                     </span>
                   </div>
@@ -1462,6 +1611,7 @@ export default function PreppyLuxuryWidget() {
                 <input
                   ref={buildingInputRef}
                   type="text"
+                  data-residence-search="true"
                   value={showBuildingDropdown ? buildingQuery : building}
                   onChange={(e) => {
                     setBuildingQuery(e.target.value);
@@ -1472,6 +1622,7 @@ export default function PreppyLuxuryWidget() {
                     setShowBuildingDropdown(true);
                   }}
                   placeholder={t("search.placeholder")}
+                  autoComplete="off"
                   className="w-full rounded-2xl border border-[#E6DED4] bg-[#FBFAF8] px-4 py-3 text-[16px] font-medium outline-none transition focus:border-[#0F7C82] focus:bg-white"
                 />
                 <AnimatePresence>
@@ -1522,6 +1673,22 @@ export default function PreppyLuxuryWidget() {
               )}
 
               <div id="line-picker">
+                {!usesUnitQuote && (
+                  <>
+                    <label className="mb-2 block text-[12px] uppercase tracking-[0.22em] text-[#5A6972]">
+                      {t("unit.number")}
+                    </label>
+                    <input
+                      type="text"
+                      value={unitDraft}
+                      data-unit-entry="true"
+                      autoComplete="off"
+                      placeholder={t("unit.numberPlaceholder")}
+                      onChange={(e) => setUnitDraft(e.target.value)}
+                      className="mb-3 w-full rounded-2xl border border-[#E6DED4] bg-[#FBFAF8] px-4 py-3 text-[18px] font-medium outline-none focus:border-[#0F7C82]"
+                    />
+                  </>
+                )}
                 <label className="mb-2 block text-[12px] uppercase tracking-[0.22em] text-[#5A6972]">
                   {usesUnitQuote
                     ? t("unit.number")
@@ -1675,7 +1842,7 @@ export default function PreppyLuxuryWidget() {
                       <span className="block text-[15px] font-semibold tracking-tight text-[#0D1B24]">
                         {t("intro.toggle")}
                       </span>
-                      <span className="mt-1 block text-[11px] uppercase tracking-[0.16em] text-[#6B7880]">
+                      <span className="mt-1 block text-[13px] leading-snug text-[#6B7880]">
                         {t("intro.toggle.sub")}
                       </span>
                     </span>
@@ -1696,7 +1863,7 @@ export default function PreppyLuxuryWidget() {
                   </div>
                 ) : usesUnitQuote && regularPrice == null ? (
                   <div className="text-center text-[16px] text-[#5E6C75]">{t("price.enterUnit")}</div>
-                ) : !hasLines && !usesUnitQuote ? (
+                ) : building && !hasLines && !usesUnitQuote ? (
                   <div className="text-center">
                     <div className="text-[16px] text-[#5E6C75]">{t("price.residenceFinalizing")}</div>
                     <div className="mt-2 text-[14px] text-[#0F7C82]">{t("price.textPrivate")}</div>
@@ -1759,7 +1926,7 @@ export default function PreppyLuxuryWidget() {
                       </motion.span>
                     </div>
                     {glassIntro && (
-                      <div className="text-[11px] uppercase tracking-[0.16em] text-[#0F7C82]">
+                      <div className="text-[13px] leading-snug text-[#0F7C82]">
                         {t("price.firstServiceNote")}
                       </div>
                     )}
@@ -1787,6 +1954,38 @@ export default function PreppyLuxuryWidget() {
                   <p data-next-slot={nextOpening.start} className="mt-4 text-center text-[14px] text-[#5E6C75]">
                     {t("price.nextOpening", { label: nextOpening.label })}
                   </p>
+                ) : null}
+                {inlineSlots.length > 0 ? (
+                  <div data-open-slots="ready" className="mt-4 space-y-3">
+                    <div className="text-center text-[12px] uppercase tracking-[0.18em] text-[#8B9399]">
+                      {t("slots.inline")}
+                    </div>
+                    {Object.entries(groupSchedSlots(inlineSlots)).map(([day, daySlots]) => (
+                      <div key={day}>
+                        <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">{day}</div>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {daySlots.map((s) => (
+                            <button
+                              key={s.start}
+                              type="button"
+                              onClick={() => {
+                                if (!isBookableSlot(s.start, Date.now())) return;
+                                safeTrack("slot_selected");
+                                setSigner((prev) => prev || customerName || "");
+                                setFullUnit((prev) => prev || unitDraft.trim() || activeUnit || "");
+                                setBookState("idle");
+                                setChosenSlot({ start: s.start, label: s.label });
+                                setSchedOpen(true);
+                              }}
+                              className="rounded-xl border border-[#E7DED3] px-3 py-2 text-[13px] text-[#0D1B24] transition hover:border-[#C5A572]"
+                            >
+                              {s.time}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : null}
                 <button
                   type="button"
@@ -1896,7 +2095,19 @@ export default function PreppyLuxuryWidget() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="w-full max-w-sm rounded-[24px] bg-white p-6 shadow-2xl max-h-[88vh] overflow-y-auto">
             {bookState === "done" ? (
-              <div className="text-center">
+              <div>
+                <BuildingAccessCard
+                  lang={lang}
+                  email={buildingAccessEmail(building)}
+                  visit={{
+                    building,
+                    unit: fullUnit.trim(),
+                    date: splitVisitLabel(confirmedLabel).date,
+                    time: splitVisitLabel(confirmedLabel).time,
+                    residentName: signer.trim(),
+                  }}
+                />
+                <div className="mt-5 text-center">
                 <div className="text-[34px] text-[#C5A572]">✓</div>
                 <div
                   className="mt-1 text-3xl tracking-tight text-[#0D1B24]"
@@ -1905,6 +2116,11 @@ export default function PreppyLuxuryWidget() {
                   {t("sched.successTitle")}
                 </div>
                 <div className="mt-2 text-[15px] font-medium text-[#0D1B24]">{confirmedLabel}</div>
+                <div data-booking-receipt className="mt-3 text-[14px] leading-relaxed text-[#0D1B24]">
+                  {bookedServices ? <div data-booked-services>{bookedServices}</div> : null}
+                  {bookedPrice ? <div data-booked-price>{bookedPrice}</div> : null}
+                  <div className="mt-2">{BOOKING_CHANGES_LINE}</div>
+                </div>
                 <div className="mt-2 text-[13px] leading-relaxed text-[#5E6C75]">
                   {contactPhone.trim() ? t("sched.successBody") : t("sched.successConfirm")}
                 </div>
@@ -1915,6 +2131,7 @@ export default function PreppyLuxuryWidget() {
                 >
                   {t("sched.close")}
                 </button>
+                </div>
               </div>
             ) : (
               <>
@@ -2031,26 +2248,40 @@ export default function PreppyLuxuryWidget() {
                     )}
                   </div>
                 ) : (
-                  <div className="mt-4 space-y-3">
+                  <div
+                    className="mt-4 space-y-3"
+                    data-booking-form
+                    data-confirm-panel="true"
+                  >
+                    {total != null && (
+                      <div
+                        data-confirm-price={total}
+                        className="text-[30px] font-semibold tracking-tight text-[#0D1B24]"
+                      >
+                        ${total}
+                      </div>
+                    )}
                     <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">
                       {t("sched.confirmTitle")}
                     </div>
                     <div className="rounded-xl bg-[#FAF8F4] px-3 py-2 text-[14px] font-medium text-[#0D1B24]">
                       {chosenSlot.label}
-                      {(building || total) && (
+                      {building && (
                         <span className="font-normal text-[#6B7880]">
                           {"  ·  "}
-                          {[building, quoteLabel].filter(Boolean).join(" · ")}
+                          {building}
                         </span>
                       )}
                     </div>
-                    <input
-                      value={signer}
-                      onChange={(e) => setSigner(e.target.value)}
-                      placeholder={t("sched.namePlaceholder")}
-                      autoComplete="name"
-                      className="w-full rounded-xl border border-[#E7DED3] px-3 py-2.5 text-[15px] outline-none focus:border-[#C5A572]"
-                    />
+                    {!nameOnFile && (
+                      <input
+                        value={signer}
+                        onChange={(e) => setSigner(e.target.value)}
+                        placeholder={t("sched.namePlaceholder")}
+                        autoComplete="name"
+                        className="w-full rounded-xl border border-[#E7DED3] px-3 py-2.5 text-[15px] outline-none focus:border-[#C5A572]"
+                      />
+                    )}
                     <input
                       value={contactPhone}
                       onChange={(e) => setContactPhone(e.target.value)}
@@ -2069,13 +2300,15 @@ export default function PreppyLuxuryWidget() {
                       placeholder={t("sched.emailPlaceholder")}
                       className="w-full rounded-xl border border-[#E7DED3] px-3 py-2.5 text-[15px] outline-none focus:border-[#C5A572]"
                     />
-                    <input
-                      value={fullUnit}
-                      onChange={(e) => setFullUnit(e.target.value)}
-                      inputMode="numeric"
-                      placeholder={t("sched.unitPlaceholder")}
-                      className="w-full rounded-xl border border-[#E7DED3] px-3 py-2.5 text-[15px] outline-none focus:border-[#C5A572]"
-                    />
+                    {!unitFromEntry && (
+                      <input
+                        value={fullUnit}
+                        onChange={(e) => setFullUnit(e.target.value)}
+                        inputMode="text"
+                        placeholder={t("sched.unitPlaceholder")}
+                        className="w-full rounded-xl border border-[#E7DED3] px-3 py-2.5 text-[15px] outline-none focus:border-[#C5A572]"
+                      />
+                    )}
                     <textarea
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
@@ -2086,6 +2319,21 @@ export default function PreppyLuxuryWidget() {
                     <div className="text-[12px] leading-relaxed text-[#8B9399]">
                       {t("sched.signNote")}
                     </div>
+                    <label
+                      data-building-notify
+                      htmlFor="building-notify-ack"
+                      className="flex items-start gap-3 text-left text-[14px] leading-snug text-[#0D1B24]"
+                    >
+                      <input
+                        id="building-notify-ack"
+                        type="checkbox"
+                        required
+                        checked={buildingNotifyAck}
+                        onChange={(event) => setBuildingNotifyAck(event.target.checked)}
+                        className="mt-1 h-4 w-4 accent-[#103845]"
+                      />
+                      <span>{BUILDING_ACCESS_COPY[lang].notify}</span>
+                    </label>
                     <button
                       type="button"
                       disabled={bookState === "booking" || !canBook}

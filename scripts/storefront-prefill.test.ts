@@ -64,8 +64,10 @@ check(readStorefrontPrefill("?type=STOREFRONT").businessType === "", "type=store
 check(readStorefrontPrefill("?type=%3Ccafe%3E").businessType === "", "a tagged type does not preselect");
 
 check(readStorefrontPrefill("?size=tiny").size === "tiny", "size=tiny preselects the near tiny card");
-check(readStorefrontPrefill("?size=tinyfar").size === "tinyfar", "size=tinyfar preselects the far tiny card");
-check(readStorefrontPrefill("?size=TINYFAR").size === "tinyfar", "far tiny size is matched without case");
+check(readStorefrontPrefill("?size=tinyfar").size === "tinyfar", "size=tinyfar still preselects the small card");
+check(readStorefrontPrefill("?size=TINYFAR").size === "tinyfar", "tinyfar size is matched without case");
+check(readStorefrontPrefill("?size=small").size === "tinyfar", "size=small preselects the small card");
+check(readStorefrontPrefill("?size=SMALL").size === "tinyfar", "size=small is matched without case");
 check(readStorefrontPrefill("?size=medium").size === "medium", "size=medium preselects medium");
 check(readStorefrontPrefill("?size=LARGE").size === "large", "size is trimmed and matched without case");
 check(readStorefrontPrefill("?size=%20walkby%20").size === "walkby", "size=walkby preselects the walk by card");
@@ -187,7 +189,7 @@ check(STOREFRONT_TIERS.medium.monthly === 400, "medium monthly amount stays 400"
 check(STOREFRONT_TIERS.large.monthly === 600, "large monthly amount stays 600");
 check(STOREFRONT_TIERS.walkby.monthly === null, "walk by has no monthly amount");
 check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "near tiny card name");
-check(storefrontCardName(STOREFRONT_TIERS.tinyfar.id) === "Tiny", "far tiny card name");
+check(storefrontCardName(STOREFRONT_TIERS.tinyfar.id) === "Small", "small card name");
 check(storefrontCardName(STOREFRONT_TIERS.medium.id) === "Medium", "medium card name");
 check(storefrontCardName(STOREFRONT_TIERS.large.id) === "Large", "large card name");
 check(storefrontCardName(STOREFRONT_TIERS.walkby.id) === "Not sure", "walk by card name");
@@ -196,8 +198,8 @@ check(
   "the near tiny reserve bar names the full price"
 );
 check(
-  storefrontReserveLabel(STOREFRONT_TIERS.tinyfar) === "Tiny, $360 a month. Reserve my first visit",
-  "the far tiny reserve bar names the full price"
+  storefrontReserveLabel(STOREFRONT_TIERS.tinyfar) === "Small, $360 a month. Reserve my first visit",
+  "the small reserve bar names the full price"
 );
 check(
   storefrontReserveLabel(STOREFRONT_TIERS.medium) === "Medium, $400 a month. Reserve my first visit",
