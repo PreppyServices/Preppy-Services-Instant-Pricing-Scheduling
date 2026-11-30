@@ -8,10 +8,17 @@ export const PREPPY_ACCESS_PHONE = "305-414-0305";
 
 export type BuildingAccessLang = "en" | "es" | "fr";
 
+export const BUILDING_ACCESS_ARRIVAL = "Arrivals are 9 AM or later.";
+
+export const BUILDING_ACCESS_CLEARANCE =
+  "We send Joe's ID anytime your building asks for it. Clearing him ahead of time lets him go straight to receiving and the service elevator.";
+
 export type BuildingAccessChrome = {
   notify: string;
   title: string;
   body: string;
+  arrival: string;
+  clearance: string;
   emailBuilding: string;
   copyMessage: string;
   copied: string;
@@ -22,6 +29,8 @@ export const BUILDING_ACCESS_COPY: Record<BuildingAccessLang, BuildingAccessChro
     notify: "I'll notify my building before the visit.",
     title: "Building access, please do this now",
     body: "Email building management or the front desk before the visit to clear Preppy Services and technician Joe Lanigan for the booked date and time.",
+    arrival: BUILDING_ACCESS_ARRIVAL,
+    clearance: BUILDING_ACCESS_CLEARANCE,
     emailBuilding: "Email my building",
     copyMessage: "Copy message",
     copied: "Copied",
@@ -30,6 +39,8 @@ export const BUILDING_ACCESS_COPY: Record<BuildingAccessLang, BuildingAccessChro
     notify: "Avisaré a mi edificio antes de la visita.",
     title: "Acceso al edificio, hágalo ahora",
     body: "Escriba a la administración del edificio o a la recepción antes de la visita para autorizar a Preppy Services y al técnico Joe Lanigan en la fecha y la hora reservadas.",
+    arrival: BUILDING_ACCESS_ARRIVAL,
+    clearance: BUILDING_ACCESS_CLEARANCE,
     emailBuilding: "Enviar correo a mi edificio",
     copyMessage: "Copiar mensaje",
     copied: "Copiado",
@@ -38,6 +49,8 @@ export const BUILDING_ACCESS_COPY: Record<BuildingAccessLang, BuildingAccessChro
     notify: "Je préviendrai mon immeuble avant la visite.",
     title: "Accès à l'immeuble, merci de le faire maintenant",
     body: "Écrivez à la gestion de l'immeuble ou à la réception avant la visite pour autoriser Preppy Services et le technicien Joe Lanigan à la date et à l'heure réservées.",
+    arrival: BUILDING_ACCESS_ARRIVAL,
+    clearance: BUILDING_ACCESS_CLEARANCE,
     emailBuilding: "Écrire à mon immeuble",
     copyMessage: "Copier le message",
     copied: "Copié",
@@ -97,7 +110,16 @@ export function buildingAccessCustomerLines(): string[] {
   const lines: string[] = [];
   for (const lang of ["en", "es", "fr"] as const) {
     const copy = BUILDING_ACCESS_COPY[lang];
-    lines.push(copy.notify, copy.title, copy.body, copy.emailBuilding, copy.copyMessage, copy.copied);
+    lines.push(
+      copy.notify,
+      copy.title,
+      copy.body,
+      copy.arrival,
+      copy.clearance,
+      copy.emailBuilding,
+      copy.copyMessage,
+      copy.copied
+    );
   }
   const sample = buildingAccessMessage({
     building: "Gran Paraiso",
@@ -128,6 +150,8 @@ export function customerLineHasDash(line: string): boolean {
 
 const CONFIRMATION_TITLE = BUILDING_ACCESS_COPY.en.title;
 const CONFIRMATION_BODY = BUILDING_ACCESS_COPY.en.body;
+const CONFIRMATION_ARRIVAL = BUILDING_ACCESS_COPY.en.arrival;
+const CONFIRMATION_CLEARANCE = BUILDING_ACCESS_COPY.en.clearance;
 
 /** Plain text block for the Apps Script confirmation email. Placeholders stay literal. */
 export function buildingAccessConfirmationText(): string {
@@ -138,7 +162,7 @@ export function buildingAccessConfirmationText(): string {
     time: "{time}",
     residentName: "{resident name}",
   });
-  return [CONFIRMATION_TITLE, CONFIRMATION_BODY, message].join("\n\n");
+  return [CONFIRMATION_TITLE, CONFIRMATION_BODY, CONFIRMATION_ARRIVAL, CONFIRMATION_CLEARANCE, message].join("\n\n");
 }
 
 /**
@@ -159,6 +183,8 @@ export function buildingAccessConfirmationHtml(): string {
   return [
     "<h2>Building access, please do this now</h2>",
     `<p>${CONFIRMATION_BODY}</p>`,
+    `<p>${CONFIRMATION_ARRIVAL}</p>`,
+    `<p>${CONFIRMATION_CLEARANCE}</p>`,
     `<p><a href="${href}">Email my building</a></p>`,
     `<p>${message}</p>`,
   ].join("\n");

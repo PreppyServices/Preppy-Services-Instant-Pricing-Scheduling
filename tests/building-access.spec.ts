@@ -83,6 +83,12 @@ test.beforeAll(() => {
   mkdirSync(shots, { recursive: true });
 });
 
+test.beforeEach(async ({ page }) => {
+  const share = process.env.PREVIEW_SHARE_URL?.trim();
+  if (!share) return;
+  await page.goto(share, { waitUntil: "domcontentloaded" });
+});
+
 test("checkbox blocks booking, then the access card uses a known building email", async ({ page }) => {
   const label = "Wed Dec 2, 8:00 AM";
   const mocked = await mockScheduler(page, label);
@@ -108,6 +114,14 @@ test("checkbox blocks booking, then the access card uses a known building email"
   await expect(card).toContainText(
     "Email building management or the front desk before the visit to clear Preppy Services and technician Joe Lanigan for the booked date and time."
   );
+  const rules = page.locator("[data-building-access-rules]");
+  const arrival = "Arrivals are 9 AM or later.";
+  const clearance =
+    "We send Joe's ID anytime your building asks for it. Clearing him ahead of time lets him go straight to receiving and the service elevator.";
+  await expect(rules).toContainText(arrival);
+  await expect(rules).toContainText(clearance);
+  const ruleText = await rules.innerText();
+  expect(ruleText).not.toMatch(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212-]/);
   const message = page.locator("[data-building-access-message]");
   await expect(message).toContainText("Gran Paraiso");
   await expect(message).toContainText("unit 3204");

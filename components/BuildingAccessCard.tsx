@@ -59,6 +59,10 @@ export default function BuildingAccessCard({ lang, visit, email }: BuildingAcces
         {copy.title}
       </h2>
       <p className="mt-2 text-[14px] leading-relaxed text-[#243740]">{copy.body}</p>
+      <div data-building-access-rules className="mt-2 space-y-1 text-[14px] leading-relaxed text-[#243740]">
+        <p>{copy.arrival}</p>
+        <p>{copy.clearance}</p>
+      </div>
       {mailto ? (
         <a
           href={mailto}

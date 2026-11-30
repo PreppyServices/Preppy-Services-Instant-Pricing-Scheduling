@@ -13,6 +13,8 @@ import {
 } from "../data/buildingAccess.ts";
 import { buildResidentialBookQuery } from "../lib/batchUtm.ts";
 import {
+  BUILDING_ACCESS_ARRIVAL,
+  BUILDING_ACCESS_CLEARANCE,
   BUILDING_ACCESS_COPY,
   PREPPY_ACCESS_PHONE,
   buildingAccessConfirmationHtml,
@@ -152,6 +154,12 @@ const textBlock = buildingAccessConfirmationText();
 const htmlBlock = buildingAccessConfirmationHtml();
 check(textBlock.includes(BUILDING_ACCESS_COPY.en.title), "confirmation text has the title");
 check(textBlock.includes(BUILDING_ACCESS_COPY.en.body), "confirmation text has the body");
+check(textBlock.includes(BUILDING_ACCESS_ARRIVAL), "confirmation text has the arrival line");
+check(textBlock.includes(BUILDING_ACCESS_CLEARANCE), "confirmation text has the clearance line");
+check(htmlBlock.includes(BUILDING_ACCESS_ARRIVAL), "confirmation html has the arrival line");
+check(htmlBlock.includes(BUILDING_ACCESS_CLEARANCE), "confirmation html has the clearance line");
+check(!customerLineHasDash(BUILDING_ACCESS_ARRIVAL), "arrival line has a dash");
+check(!customerLineHasDash(BUILDING_ACCESS_CLEARANCE), "clearance line has a dash");
 check(textBlock.includes("Joe Lanigan"), "confirmation text names the technician");
 check(textBlock.includes("{building}"), "confirmation text keeps the building placeholder");
 check(htmlBlock.includes("<h2>Building access, please do this now</h2>"), "confirmation html title");
