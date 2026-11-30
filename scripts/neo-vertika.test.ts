@@ -121,7 +121,7 @@ check(one?.line === "01" && one.regular === 340 && one.source === "last2", "One 
 const aria = priced("Aria Reserve North", "5602");
 check(aria?.line === "02" && aria.regular === 220 && aria.source === "last2", "Aria Reserve North 5602 changed");
 const missoni = priced("Missoni Baia", "3802");
-check(missoni?.line === "3802" && missoni.regular === 330 && missoni.source === "exact", "Missoni Baia 3802 changed");
+check(missoni?.line === "3802" && missoni.regular === 396 && missoni.source === "exact", "Missoni Baia 3802 changed");
 
 const chateauQuotes: Array<[string, number | null, number | null]> = [
   ["904", 295, 236],

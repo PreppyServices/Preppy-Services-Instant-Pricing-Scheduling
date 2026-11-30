@@ -3,7 +3,7 @@
 
 export const llmsTxt = `# Preppy Services: unit pricing
 
-This site is the quote tool for Preppy Services, the public name of PREPROCK HOLDINGS LLC. Preppy Services is a Miami field services company. Core work is balcony glass cleaning for residential towers, covering the glass, frames, and balcony floors. Trusted, careful glass and home care. Get an instant quote at quote.preppyservices.com. Details on request. Interior glass is an add on priced by tier, not included in the balcony price.
+This site is the quote tool for Preppy Services, the public name of PREPROCK HOLDINGS LLC. Preppy Services is a Miami field services company. Core work is balcony glass cleaning for residential towers, covering the glass and frames. Trusted, careful glass and home care. Get an instant quote at quote.preppyservices.com. Details on request. Interior glass is an add on priced by tier, not included in the balcony price.
 
 Get your unit's price on this page: https://quote.preppyservices.com. The marketing site and FAQ are at https://preppyservices.com and https://preppyservices.com/faq. Email info@preppyservices.com. The company carries commercial general liability insurance and can issue a certificate on request. Hours are Monday through Saturday, 8:00 a.m. to 6:00 p.m. ET, closed Sunday.
 

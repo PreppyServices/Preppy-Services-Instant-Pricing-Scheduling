@@ -113,6 +113,9 @@ const newCopy = [
   "Email us a photo.",
   "Email us and we'll place you.",
   "or email us.",
+  "Next opening: {label}",
+  "Próximo horario: {label}",
+  "Prochain créneau: {label}",
 ];
 for (const line of newCopy) {
   check(widget.includes(line), `production widget missing ${JSON.stringify(line)}`);

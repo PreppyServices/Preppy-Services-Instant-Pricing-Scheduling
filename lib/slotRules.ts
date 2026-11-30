@@ -45,6 +45,26 @@ export function reserveDecision(building: string, startIso: string, nowMs: numbe
  * the America/New_York weekday is Monday through Saturday,
  * and the America/New_York clock time is 4:00 PM or earlier.
  */
+/**
+ * Earliest slot that passes the residential booking rule.
+ * Order is Date.parse(start). Equal starts keep the earlier list entry.
+ */
+export function nextBookableSlot<T extends { start: string; label: string }>(
+  slots: readonly T[],
+  nowMs: number
+): T | null {
+  let best: T | null = null;
+  let bestMs = Infinity;
+  for (const slot of slots) {
+    if (!slot || !isBookableSlot(slot.start, nowMs)) continue;
+    const startMs = Date.parse(slot.start);
+    if (!Number.isFinite(startMs) || startMs >= bestMs) continue;
+    best = slot;
+    bestMs = startMs;
+  }
+  return best;
+}
+
 export function isBookableSlot(startIso: string, nowMs: number): boolean {
   const startMs = Date.parse(startIso);
   if (!Number.isFinite(startMs)) return false;

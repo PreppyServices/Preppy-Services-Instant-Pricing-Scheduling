@@ -2,7 +2,7 @@
  * Appointment slots: no Sundays in America/New_York, at least 24 hours out,
  * and no start after 4:00 PM America/New_York.
  */
-import { isBookableSlot, reserveDecision } from "../lib/slotRules.ts";
+import { isBookableSlot, nextBookableSlot, reserveDecision } from "../lib/slotRules.ts";
 
 const failures: string[] = [];
 
@@ -100,6 +100,44 @@ check(
 check(
   reserveDecision("Gran Paraiso", new Date(monday430).toISOString(), farBefore(monday430)) === "closed",
   "a start after 4:00 PM ET refreshes the list"
+);
+
+const earlySaturday = {
+  start: new Date(saturdayAfternoonUtc).toISOString(),
+  label: "Sat Nov 28, 3:00 PM",
+};
+const laterMonday = {
+  start: new Date(monday10).toISOString(),
+  label: "Mon Nov 30, 10:00 AM",
+};
+const sundaySlot = {
+  start: new Date(sunday10).toISOString(),
+  label: "Sun Nov 29, 10:00 AM",
+};
+const afterFour = {
+  start: new Date(monday430).toISOString(),
+  label: "Mon Nov 30, 4:30 PM",
+};
+const slotNow = Date.parse("2026-11-01T15:00:00.000Z");
+check(nextBookableSlot([], slotNow) === null, "an empty slot list has no next opening");
+check(
+  nextBookableSlot([sundaySlot, afterFour], slotNow) === null,
+  "Sunday and after 4:00 PM ET are not a next opening"
+);
+check(
+  nextBookableSlot([laterMonday, sundaySlot, earlySaturday, afterFour], slotNow) === earlySaturday,
+  "the next opening is the earliest slot that passes the booking rule"
+);
+const tooSoon = { start: new Date(monday10).toISOString(), label: "too soon" };
+const farEnough = { start: new Date(monday10 + 48 * HOUR).toISOString(), label: "later morning" };
+const noticeNow = monday10 - 23 * HOUR;
+check(
+  nextBookableSlot([tooSoon, farEnough], noticeNow) === farEnough,
+  "a slot inside the 24 hour notice is skipped for a later bookable slot"
+);
+check(
+  nextBookableSlot([{ start: "not-a-time", label: "bad" }, earlySaturday], slotNow) === earlySaturday,
+  "an unparseable start is skipped"
 );
 
 if (failures.length) {

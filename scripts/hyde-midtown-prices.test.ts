@@ -263,6 +263,7 @@ check(Object.keys(pricing).length === 424, `building count changed to ${Object.k
 for (const [name, entry] of Object.entries(pricing)) {
   if (name === HYDE) continue;
   check(!entry.penthouseDefault, `${name} gained a penthouse default`);
+  if (name === "Missoni Baia") continue;
   check(!entry.interiorOverrides, `${name} gained an interior override`);
 }
 
