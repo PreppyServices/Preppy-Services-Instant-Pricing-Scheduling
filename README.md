@@ -29,6 +29,10 @@ The route accepts `https://quote.preppyservices.com`, this team's preview hosts 
 
 When Apps Script has confirmed the booking (`status` is `ok`), the same route also POSTs `{ source: "form", type: "residential", name, building, contact }` to the routine URL. `contact` is the phone, or the email when the phone is empty. The request uses `Authorization: Bearer` and `GABY_ROUTINE_WEBHOOK_SECRET`. The browser never receives that secret. The notify times out after 3 seconds. A failure, a timeout, or an unset secret does not change the response.
 
+## Confirmed visit write
+
+Creating a Jobber job and a lead request is a separate switch. It stays off unless `JOBBER_BOOKING_WRITE_ENABLED` is the string `true` and `JOBBER_CLIENT_ID`, `JOBBER_CLIENT_SECRET`, and `JOBBER_REFRESH_TOKEN` are set. Anything else, including a missing secret, skips the write and does not call Jobber for it. The booking response and the sync above stay as they are. A failed write is logged with `bookingId` and `building` only, and the resident still gets the same response. Details are in `docs/JOBBER-BOOKING-WRITE.md`. Do not turn the switch on until Joe approves Jobber credentials through Gaby and Geoffrey.
+
 ## Jobber webhooks
 
 `POST /api/jobber-webhook` checks `X-Jobber-Hmac-SHA256` against the base64 HMAC-SHA256 of the raw body, keyed with `JOBBER_CLIENT_SECRET`. A missing or invalid signature returns 401. A valid signature returns 200, then POSTs `{ source: "jobber", topic, itemId, occurredAt }` to the same routine URL. Fields that are absent are sent as null. Apps that still send `occuredAt` fill `occurredAt` from that value. The notify uses the same secret, timeout, and skip rules as the form notify. This repo does not set the variables in Vercel.
