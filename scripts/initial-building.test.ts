@@ -62,6 +62,20 @@ check(unmatched.building === "", "unmatched param stays empty");
 check(unmatched.buildingUnmatched === true, "unmatched param sets the unmatched flag");
 check(unmatched.buildingParamRaw === "Not A Tower", "unmatched param keeps the raw name");
 
+const emptyB = resolveLandingBuilding(names, "?b=", lineExists);
+check(emptyB.building === "", "empty ?b= stays empty");
+check(emptyB.buildingUnmatched === false, "empty ?b= is not an unmatched name");
+check(emptyB.building !== "1000 Museum", "empty ?b= is not 1000 Museum");
+
+const marketing = resolveLandingBuilding(
+  names,
+  "?building=gran-paraiso&line=01&source=web&campaign=building-page",
+  lineExists
+);
+check(marketing.building === "Gran Paraiso", "marketing site ?building= slug still resolves");
+check(marketing.line === "01", "marketing site link keeps the line");
+check(marketing.building !== "1000 Museum", "marketing site link is not 1000 Museum");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);

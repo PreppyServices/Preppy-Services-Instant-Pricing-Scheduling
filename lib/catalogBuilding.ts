@@ -29,7 +29,9 @@ export type LandingBuilding = {
 /**
  * Building and exact line from a quote URL. An organic visit (no b or
  * building param) stays empty. A deep link resolves on a catalog name or its
- * slug. An unmatched param stays empty and sets the unmatched flag.
+ * slug. preppyservices.com posts that slug as ?building= (gran-paraiso).
+ * An empty or unmatched param stays empty and does not fall back to the
+ * first catalog name.
  */
 export function resolveLandingBuilding(
   names: readonly string[],

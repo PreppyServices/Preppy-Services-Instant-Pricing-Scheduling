@@ -70,13 +70,17 @@ async function mockScheduler(page: Page, label: string) {
 
 async function openConfirm(page: Page, path: string) {
   await page.goto(path);
-  await page.getByRole("button", { name: "Check Availability" }).click();
-  await page.getByRole("button", { name: "8:00 AM" }).first().click();
-  await page.getByPlaceholder("Your name").fill("Alex");
-  await page.getByPlaceholder("Phone").fill("3055550199");
-  await page.getByPlaceholder("Email").fill("alex@example.com");
-  const unit = page.getByPlaceholder("Full unit / apt number");
-  if ((await unit.inputValue()) === "") await unit.fill("3204");
+  const slot = page.locator("[data-open-slots] button", { hasText: "8:00 AM" }).first();
+  await expect(slot).toBeVisible();
+  await slot.click();
+  const panel = page.locator("[data-booking-form]");
+  await expect(panel).toBeVisible();
+  const name = panel.getByPlaceholder("Your name");
+  if ((await name.count()) > 0) await name.fill("Alex");
+  await panel.getByPlaceholder("Phone").fill("3055550199");
+  await panel.getByPlaceholder("Email").fill("alex@example.com");
+  const unit = panel.getByPlaceholder("Full unit / apt number");
+  if ((await unit.count()) > 0 && (await unit.inputValue()) === "") await unit.fill("3204");
 }
 
 test.beforeAll(() => {
