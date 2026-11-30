@@ -31,6 +31,8 @@ import {
 } from "../lib/introPricing";
 import { quotesByUnit, resolveUnitQuote, type PricedSource } from "../lib/lineResolver";
 import { SCHEDULER_EXEC_URL } from "../lib/schedulerExec";
+import { BUILDING_ACCESS_COPY, buildingAccessEmail, splitVisitLabel } from "../lib/buildingAccess";
+import BuildingAccessCard from "./BuildingAccessCard";
 import HolidayFlyer from "./HolidayFlyer";
 /**
  * Preppy Services — Luxury Quote Widget
@@ -826,6 +828,7 @@ export default function PreppyLuxuryWidget() {
   const [confirmedLabel, setConfirmedLabel] = React.useState<string>("");
   const [fullUnit, setFullUnit] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
+  const [buildingNotifyAck, setBuildingNotifyAck] = React.useState(false);
 
   const currentBuilding = pricing[building];
   const usesUnitQuote = quotesByUnit(currentBuilding);
@@ -1020,6 +1023,7 @@ export default function PreppyLuxuryWidget() {
     if (!building) return;
     safeTrack("check_availability", { building });
     setSchedOpen(true);
+    setBuildingNotifyAck(false);
     setSigner((prev) => prev || customerName || "");
     setFullUnit((prev) => prev || activeUnit || "");
     handleBookingClick();
@@ -1047,7 +1051,8 @@ export default function PreppyLuxuryWidget() {
     signer.trim().length >= 2 &&
     phoneDigits.length >= 10 &&
     emailOk &&
-    fullUnit.trim().length >= 1;
+    fullUnit.trim().length >= 1 &&
+    buildingNotifyAck;
 
   const reserveSlot = React.useCallback(async () => {
     if (!chosenSlot || !canBook) return;
@@ -1103,6 +1108,7 @@ export default function PreppyLuxuryWidget() {
       phone,
       notes: note,
       utm: batchUtm,
+      buildingNotifyAck: true,
     };
     safeTrack("booking_submitted");
     try {
@@ -1896,7 +1902,19 @@ export default function PreppyLuxuryWidget() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="w-full max-w-sm rounded-[24px] bg-white p-6 shadow-2xl max-h-[88vh] overflow-y-auto">
             {bookState === "done" ? (
-              <div className="text-center">
+              <div>
+                <BuildingAccessCard
+                  lang={lang}
+                  email={buildingAccessEmail(building)}
+                  visit={{
+                    building,
+                    unit: fullUnit.trim(),
+                    date: splitVisitLabel(confirmedLabel).date,
+                    time: splitVisitLabel(confirmedLabel).time,
+                    residentName: signer.trim(),
+                  }}
+                />
+                <div className="mt-5 text-center">
                 <div className="text-[34px] text-[#C5A572]">✓</div>
                 <div
                   className="mt-1 text-3xl tracking-tight text-[#0D1B24]"
@@ -1915,6 +1933,7 @@ export default function PreppyLuxuryWidget() {
                 >
                   {t("sched.close")}
                 </button>
+                </div>
               </div>
             ) : (
               <>
@@ -2031,7 +2050,7 @@ export default function PreppyLuxuryWidget() {
                     )}
                   </div>
                 ) : (
-                  <div className="mt-4 space-y-3">
+                  <div className="mt-4 space-y-3" data-booking-form>
                     <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">
                       {t("sched.confirmTitle")}
                     </div>
@@ -2086,6 +2105,21 @@ export default function PreppyLuxuryWidget() {
                     <div className="text-[12px] leading-relaxed text-[#8B9399]">
                       {t("sched.signNote")}
                     </div>
+                    <label
+                      data-building-notify
+                      htmlFor="building-notify-ack"
+                      className="flex items-start gap-3 text-left text-[14px] leading-snug text-[#0D1B24]"
+                    >
+                      <input
+                        id="building-notify-ack"
+                        type="checkbox"
+                        required
+                        checked={buildingNotifyAck}
+                        onChange={(event) => setBuildingNotifyAck(event.target.checked)}
+                        className="mt-1 h-4 w-4 accent-[#103845]"
+                      />
+                      <span>{BUILDING_ACCESS_COPY[lang].notify}</span>
+                    </label>
                     <button
                       type="button"
                       disabled={bookState === "booking" || !canBook}
