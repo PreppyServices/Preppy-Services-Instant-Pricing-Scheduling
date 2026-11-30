@@ -45,7 +45,6 @@ function sizeNote(tier: StorefrontTier): string {
   if (tier.monthly == null || tier.priceLabel == null) return `Size: ${tier.name}.`;
   const parts: string[] = [tier.name];
   if (tier.detail) parts.push(tier.detail);
-  if (tier.distance) parts.push(tier.distance);
   return `Size: ${parts.join(", ")}. Price: ${tier.priceLabel}.`;
 }
 
@@ -53,8 +52,8 @@ const tiny = STOREFRONT_TIER_LIST[0];
 check(tiny.id === "tiny" && tiny.monthly === 240, "tiny tier is $240");
 const params = booked("tiny");
 const summary =
-  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, under about 22 ft of glass, within about 200 meters of an existing Preppy account. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
-const tinyPlan = "Tiny storefront, $240 a month, 4 visits a month, 3 exterior only and 1 inside and out";
+  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
+const tinyPlan = `Tiny storefront, $240 a month, ${STOREFRONT_VISIT_MIX}`;
 const tinyService = "Panther Coffee · Tiny storefront $240 · Flag to Geoffrey for Jobber";
 
 const expected: Record<string, string> = {
@@ -143,6 +142,9 @@ for (const tier of STOREFRONT_TIER_LIST) {
   check(service === storefrontServiceTitle("Panther Coffee", tier), `${tier.id} service line`);
   check(notes.includes(sizeNote(tier)), `${tier.id} notes carry the size`);
   check(plan.includes(STOREFRONT_VISIT_MIX), `${tier.id} plan keeps the visit mix`);
+  check(STOREFRONT_VISIT_MIX === "4 weekly exterior visits and 1 interior visit per month", "visit mix states both visit types");
+  check(!plan.includes("3 exterior"), `${tier.id} plan does not use the old exterior split`);
+  check(!/200\s*meters?/i.test(`${plan} ${notes}`), `${tier.id} booking text has no 200 meter rule`);
   check(!/every visit/i.test(`${plan} ${service} ${notes}`), `${tier.id} does not say every visit`);
   check(!plan.includes("20%"), `${tier.id} plan has no discount`);
   if (tier.monthly == null || tier.priceLabel == null) {
@@ -161,8 +163,7 @@ for (const tier of STOREFRONT_TIER_LIST) {
 
 const medium = booked("medium");
 check(
-  medium.get("plan") ===
-    "Medium storefront, $400 a month, 4 visits a month, 3 exterior only and 1 inside and out",
+  medium.get("plan") === `Medium storefront, $400 a month, ${STOREFRONT_VISIT_MIX}`,
   "medium plan line is exact"
 );
 check(
@@ -171,8 +172,7 @@ check(
 );
 const far = booked("tinyfar");
 check(
-  far.get("plan") ===
-    "Small storefront, $360 a month, 4 visits a month, 3 exterior only and 1 inside and out",
+  far.get("plan") === `Small storefront, $360 a month, ${STOREFRONT_VISIT_MIX}`,
   "small plan line is exact"
 );
 check(
@@ -181,9 +181,9 @@ check(
 );
 check(
   (far.get("notes") || "").includes(
-    "Size: Small storefront, under about 22 ft of glass, more than about 200 meters away. Price: $360 a month."
+    "Size: Small storefront, Small single bay storefront, up to about 22 ft of glass. Price: $360 a month."
   ),
-  "far tiny notes carry the distance and $360"
+  "small notes carry the glass size and $360"
 );
 check(!(far.get("plan") || "").includes("$240"), "far tiny plan is not the near price");
 check(!(far.get("service") || "").includes("$240"), "far tiny service is not the near price");
@@ -194,8 +194,7 @@ check(!(params.get("notes") || "").includes("$360"), "near tiny notes are not th
 check(!(params.get("plan") || "").includes("$360"), "near tiny plan is not the far price");
 const large = booked("large");
 check(
-  large.get("plan") ===
-    "Large storefront or flagship, $600 a month, 4 visits a month, 3 exterior only and 1 inside and out",
+  large.get("plan") === `Large storefront or flagship, $600 a month, ${STOREFRONT_VISIT_MIX}`,
   "large plan line is exact"
 );
 check(

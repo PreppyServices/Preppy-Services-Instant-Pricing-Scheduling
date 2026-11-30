@@ -9,43 +9,42 @@ import type { UtmParams } from "./batchUtm";
 export const STOREFRONT_TITLE = "Storefront Glass Cleaning Plan | Preppy Services";
 
 export const STOREFRONT_DESCRIPTION =
-  "Monthly storefront glass cleaning in Miami. Tiny storefronts within about 200 meters of an existing Preppy account are $240 a month. Small storefronts more than about 200 meters away are $360 a month. Medium storefronts are $400 a month, and large or flagship storefronts are $600 a month. Each plan is 4 visits a month, 3 exterior only and 1 inside and out. Larger or unclear sizes are priced after a walk by.";
+  "Monthly storefront glass cleaning in Miami. Compact single bay storefronts are $240 a month. Small single bay storefronts are $360 a month. Standard storefronts are $400 a month, and wide or corner storefronts are $600 a month. Each monthly price includes 4 weekly exterior visits and 1 interior visit per month. The first visit is always interior and exterior. After that, weekly exterior visits happen overnight on the schedule you prefer. Larger or unclear sizes are priced after a walk by.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
 export const STOREFRONT_VISIT_MIX =
-  "4 visits a month, 3 exterior only and 1 inside and out";
+  "4 weekly exterior visits and 1 interior visit per month";
+
+export const STOREFRONT_CARD_VISITS =
+  "4 weekly exterior visits, 1 interior visit per month";
 
 export const STOREFRONT_TIERS = {
   tiny: {
     id: "tiny",
     name: "Tiny storefront",
-    detail: "under about 22 ft of glass",
-    distance: "within about 200 meters of an existing Preppy account",
+    detail: "Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage",
     priceLabel: "$240 a month",
     monthly: 240,
   },
   tinyfar: {
     id: "tinyfar",
     name: "Small storefront",
-    detail: "under about 22 ft of glass",
-    distance: "more than about 200 meters away",
+    detail: "Small single bay storefront, up to about 22 ft of glass",
     priceLabel: "$360 a month",
     monthly: 360,
   },
   medium: {
     id: "medium",
     name: "Medium storefront",
-    detail: "about 25 to 45 ft of glass",
-    distance: null,
+    detail: "Standard storefront, about 22 to 45 ft of glass",
     priceLabel: "$400 a month",
     monthly: 400,
   },
   large: {
     id: "large",
     name: "Large storefront or flagship",
-    detail: "about 50 ft of glass or more",
-    distance: null,
+    detail: "Wide or corner storefront, over 45 ft of glass",
     priceLabel: "$600 a month",
     monthly: 600,
   },
@@ -53,7 +52,6 @@ export const STOREFRONT_TIERS = {
     id: "walkby",
     name: "Not sure / larger, price after a walk by",
     detail: "",
-    distance: null,
     priceLabel: null,
     monthly: null,
   },
@@ -93,9 +91,9 @@ export const STOREFRONT_COPY = {
   brand: "Preppy Services",
   title: "Storefront glass",
   subtitle: "Monthly glass cleaning for your shop.",
-  method: "Trusted, careful glass and home care.",
-  headline: "Storefront glass, one flat price.",
-  visitLine: "4 visits a month. 3 exterior only and 1 inside and out.",
+  headline: "Exterior storefront glass, one flat price",
+  callout: STOREFRONT_VISIT_MIX,
+  cardVisits: STOREFRONT_CARD_VISITS,
   walkbyCard: "Walk by quote",
   addDetails: "Add details",
   photoAlt: "Glass shop front with palm trees and towers reflected in the panes.",
@@ -104,7 +102,9 @@ export const STOREFRONT_COPY = {
   visitMix: STOREFRONT_VISIT_MIX,
   insured: "Certificate of insurance on request.",
   firstVisit: "First visit",
-  slotHint: "Morning times, Monday to Saturday.",
+  slotHint: "Choose the day for your first visit. Morning times, Monday to Saturday.",
+  firstVisitMix: "The first visit is always interior and exterior.",
+  ongoingVisits: "After that, weekly exterior visits happen overnight on the schedule you prefer.",
   noSlots: "No morning is open in the next 14 days. Email us and we will place you.",
   retry: "Try again",
   moreTimes: "More times",
@@ -225,7 +225,6 @@ export function storefrontSizeNote(tier: StorefrontTier): string {
   }
   const parts: string[] = [tier.name];
   if (tier.detail) parts.push(tier.detail);
-  if (tier.distance) parts.push(tier.distance);
   return `Size: ${parts.join(", ")}. Price: ${tier.priceLabel}.`;
 }
 
