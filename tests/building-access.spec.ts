@@ -155,7 +155,10 @@ test("checkbox blocks booking, then the access card uses a known building email"
   expect(params.get("body")).toContain("Joe Lanigan");
   expect(href).toContain("%20");
   expect(href).not.toContain("+");
-  await card.screenshot({ path: `${shots}/building-access-card.png` });
+  await page.setViewportSize({ width: 390, height: 1800 });
+  await page.locator("div.fixed.inset-0 div.max-w-sm").screenshot({
+    path: `${shots}/building-access-card.png`,
+  });
 
   await page.getByRole("button", { name: "Copy message" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
