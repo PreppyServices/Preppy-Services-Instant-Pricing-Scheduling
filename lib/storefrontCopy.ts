@@ -9,7 +9,7 @@ import type { UtmParams } from "./batchUtm";
 export const STOREFRONT_TITLE = "Storefront Glass Cleaning Plan | Preppy Services";
 
 export const STOREFRONT_DESCRIPTION =
-  "Monthly storefront glass cleaning in Miami. Tiny storefronts within about 200 meters of an existing Preppy account are $240 a month. Tiny storefronts more than about 200 meters away are $360 a month. Medium storefronts are $400 a month, and large or flagship storefronts are $600 a month. Each plan is 4 visits a month, 3 exterior only and 1 inside and out. Larger or unclear sizes are priced after a walk by.";
+  "Monthly storefront glass cleaning in Miami. Tiny storefronts within about 200 meters of an existing Preppy account are $240 a month. Small storefronts more than about 200 meters away are $360 a month. Medium storefronts are $400 a month, and large or flagship storefronts are $600 a month. Each plan is 4 visits a month, 3 exterior only and 1 inside and out. Larger or unclear sizes are priced after a walk by.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
@@ -27,7 +27,7 @@ export const STOREFRONT_TIERS = {
   },
   tinyfar: {
     id: "tinyfar",
-    name: "Tiny storefront",
+    name: "Small storefront",
     detail: "under about 22 ft of glass",
     distance: "more than about 200 meters away",
     priceLabel: "$360 a month",
@@ -133,8 +133,9 @@ export const STOREFRONT_INFO_EMAIL = "info@preppyservices.com";
 export function storefrontCardName(id: StorefrontTierId): string {
   switch (id) {
     case "tiny":
-    case "tinyfar":
       return "Tiny";
+    case "tinyfar":
+      return "Small";
     case "medium":
       return "Medium";
     case "large":
