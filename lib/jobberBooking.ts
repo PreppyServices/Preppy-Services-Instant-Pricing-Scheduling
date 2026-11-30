@@ -1,4 +1,11 @@
 import { relayToGaby, scheduleRelay, type GabyRelayEnv } from "./gabyRelay";
+import {
+  attemptConfirmedJobberWrite,
+  jobberBookingWriteReady,
+  type BookingWriteSource,
+  type JobberBookingWriteClient,
+} from "./jobberBookingWrite";
+import { createJobberBookingWriteClient } from "./jobberWriteClient";
 
 const QUOTE_ORIGIN = "https://quote.preppyservices.com";
 const TEAM_SLUG = "preppyservices-projects";
@@ -25,6 +32,7 @@ export type JobberResult = "synced" | "failed" | "disabled";
 
 export type JobberEnv = GabyRelayEnv & {
   JOBBER_SYNC_ENABLED?: string;
+  JOBBER_BOOKING_WRITE_ENABLED?: string;
   JOBBER_CLIENT_ID?: string;
   JOBBER_CLIENT_SECRET?: string;
   JOBBER_REFRESH_TOKEN?: string;
@@ -39,6 +47,7 @@ export type JobberDeps = {
   fetch: typeof fetch;
   log?: (line: string) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
+  writeClient?: JobberBookingWriteClient;
 };
 
 type ParsedBooking = {
@@ -55,6 +64,8 @@ type ParsedBooking = {
   email: string;
   phone: string;
   notes: string;
+  services: string;
+  accessNotes: string;
   utm: Record<string, string>;
 };
 
@@ -167,8 +178,47 @@ function parseBooking(data: unknown): ParsedBooking | null {
     email,
     phone,
     notes: trimText(raw.notes, 1000),
+    services: trimText(raw.services, 200),
+    accessNotes: trimText(raw.accessNotes, 1000),
     utm,
   };
+}
+
+function writeSource(booking: ParsedBooking): BookingWriteSource {
+  return {
+    bookingId: booking.bookingId,
+    status: booking.status,
+    building: booking.building,
+    unit: booking.unit,
+    line: booking.line,
+    services: booking.services,
+    priceShown: booking.priceShown,
+    slot: booking.slot,
+    start: booking.start,
+    phone: booking.phone,
+    email: booking.email,
+    name: booking.name,
+    notes: booking.notes,
+    accessNotes: booking.accessNotes,
+    intro: booking.intro,
+  };
+}
+
+async function writeConfirmedBooking(
+  deps: JobberDeps,
+  booking: ParsedBooking,
+  log: (line: string) => void
+): Promise<void> {
+  const client = deps.writeClient
+    ? deps.writeClient
+    : jobberBookingWriteReady(deps.env)
+      ? createJobberBookingWriteClient(deps.fetch, deps.env)
+      : undefined;
+  await attemptConfirmedJobberWrite(writeSource(booking), {
+    env: deps.env,
+    client,
+    log,
+  });
 }
 
 function logSync(
@@ -566,6 +616,8 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
     }
     const booking = parseBooking(data);
     if (!booking) return json(400, { synced: false, reason: "contact" });
+
+    await writeConfirmedBooking(deps, booking, log);
 
     if (!syncConfigured(deps.env)) {
       logSync(log, booking, "disabled", "disabled");
