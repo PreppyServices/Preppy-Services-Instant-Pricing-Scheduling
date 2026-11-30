@@ -20,6 +20,7 @@ import {
   utmSafeForRecord,
   type UtmParams,
 } from "../lib/batchUtm";
+import { emitQuotePixel, type QuotePixelMoment } from "../lib/metaPixel";
 import {
   FLYER_ASSETS,
   firstServicePrice,
@@ -68,9 +69,11 @@ import HolidayFlyer from "./HolidayFlyer";
  *   ?lang=en|es|fr         Override display language. Falls back to navigator.language.
  *   ?utm_source=           Batch attribution. Also utm_medium, utm_campaign,
  *   ?utm_medium=           utm_content, and utm_term. Captured on landing,
- *   ?utm_campaign=         kept for the browser tab, and sent with the booking.
- *   ?utm_content=
+ *   ?utm_campaign=         kept for this tab and for 14 days on this browser,
+ *   ?utm_content=          and sent with the booking.
  *   ?utm_term=
+ *   ?fbclid=               Meta click id. Same capture and the same booking
+ *   ?gclid=                fields as the batch. Google click id.
  *
  * Example morning-text links:
  *   Glass:   https://preppyservices.com/?b=Paraiso+Bay&line=04&unit=3204&lead=A1042&name=Alex
@@ -472,6 +475,21 @@ function safeTrack(name: string, data?: TrackData) {
   }
 }
 
+function safeQuotePixel(moment: QuotePixelMoment, value: number | null = null) {
+  if (typeof window === "undefined") return;
+  try {
+    emitQuotePixel(
+      window,
+      process.env.NEXT_PUBLIC_META_PIXEL_ID,
+      moment,
+      value,
+      typeof document === "undefined" ? null : document
+    );
+  } catch {
+    // A pixel must never block a quote.
+  }
+}
+
 function bookFailureReason(err: unknown): "timeout" | "script-error" | "not-ok" {
   const message = err instanceof Error ? err.message : "";
   switch (message) {
@@ -782,16 +800,27 @@ export default function PreppyLuxuryWidget() {
   const unitNumber = initialParams.unit;
   const leadId = initialParams.lead;
   const customerName = initialParams.name;
-  // First landing with UTM params wins. A building change or a later load in
-  // this tab that drops the query string still uses the stored batch.
+  // First landing with UTM or click ids wins. A later load in this tab that
+  // drops the query string still uses the session batch, then a 14 day copy.
   const [batchUtm] = React.useState<UtmParams>(() => {
     if (typeof window === "undefined") return {};
     try {
-      return captureLandingUtm(window.location.search, window.sessionStorage);
+      let durable: Storage | null = null;
+      try {
+        durable = window.localStorage;
+      } catch {
+        durable = null;
+      }
+      return captureLandingUtm(window.location.search, window.sessionStorage, durable);
     } catch {
       return {};
     }
   });
+
+  React.useEffect(() => {
+    safeQuotePixel("page_load");
+  }, []);
+
   // Building captured on first render, including a ?b= / ?building= deep link.
   // The line-sync effect must not clear that selection on mount.
   const deepLinkBuildingRef = React.useRef(building);
@@ -946,6 +975,7 @@ export default function PreppyLuxuryWidget() {
   React.useEffect(() => {
     if (!building || total == null) return;
     safeTrack("price_shown", { building, line: unitLine || "", intro: glassIntro });
+    if (unitLine) safeQuotePixel("price_shown", total);
   }, [building, unitLine, glassIntro, total]);
 
   const unlockBuilding = React.useCallback(() => {
@@ -1106,6 +1136,7 @@ export default function PreppyLuxuryWidget() {
     };
     safeTrack("booking_submitted");
     try {
+      safeQuotePixel("book_sent");
       const res = await preppyJsonp(SCHEDULER_EXEC_URL + "?" + p.toString());
       if (res && res.ok) {
         const bookingId = typeof res.bookingId === "string" ? res.bookingId : "";
@@ -1117,6 +1148,7 @@ export default function PreppyLuxuryWidget() {
           slot: typeof res.label === "string" && res.label ? res.label : chosenSlot.label,
         });
         setConfirmedLabel(res.label || chosenSlot.label);
+        safeQuotePixel("book_confirmed", total);
         setBookState("done");
       } else if (res && res.reason === "slot_taken") {
         safeTrack("booking_taken");
