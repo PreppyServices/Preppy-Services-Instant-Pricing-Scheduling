@@ -107,6 +107,7 @@ import HolidayFlyer from "./HolidayFlyer";
 
 import { loadJobberBusy } from "../lib/jobberBusyClient";
 import { BOOKING_WINDOW_MIN, BUSY_BUFFER_MIN, removeBusySlots } from "../lib/jobberBusy";
+import { OFFER_COPY } from "../lib/offerCopy";
 import { isBookableSlot, nextBookableSlot, reserveDecision } from "../lib/slotRules";
 import { track } from "@vercel/analytics";
 import * as React from "react";
@@ -182,12 +183,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.nextOpening": "Next opening: {label}",
     "price.regular": "Regular",
     "price.firstService": "First service",
-    "price.firstServiceNote": "New-customer pricing · 20% off",
+    "price.firstServiceNote": OFFER_COPY.en,
     "intro.toggle": "First service / new customer",
-    "intro.toggle.sub": "20% off balcony glass",
+    "intro.toggle.sub": OFFER_COPY.en,
     "intro.on": "On",
     "intro.off": "Off",
-    "discount.deal": "✓ 20% Deal Applied",
+    "discount.deal": OFFER_COPY.en,
     "discount.offer": "November Newsletter Offer · Glass · Floors · Frames · Railing",
     "discount.offerShort": "Glass · Floors · Frames · Railing",
     "discount.heading": "Select Your Property & Line for Price",
@@ -291,12 +292,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.nextOpening": "Próximo horario: {label}",
     "price.regular": "Regular",
     "price.firstService": "Primer servicio",
-    "price.firstServiceNote": "Precio para clientes nuevos · 20% de descuento",
+    "price.firstServiceNote": OFFER_COPY.es,
     "intro.toggle": "Primer servicio / cliente nuevo",
-    "intro.toggle.sub": "20% de descuento en cristal de balcón",
+    "intro.toggle.sub": OFFER_COPY.es,
     "intro.on": "Sí",
     "intro.off": "No",
-    "discount.deal": "✓ 20% de oferta aplicada",
+    "discount.deal": OFFER_COPY.es,
     "discount.offer": "Oferta del boletín de noviembre · Cristal · Pisos · Marcos · Barandal",
     "discount.offerShort": "Cristal · Pisos · Marcos · Barandal",
     "discount.heading": "Seleccione su propiedad y línea para ver el precio",
@@ -400,12 +401,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.nextOpening": "Prochain créneau: {label}",
     "price.regular": "Tarif habituel",
     "price.firstService": "Premier service",
-    "price.firstServiceNote": "Tarif nouveau client · 20 % de réduction",
+    "price.firstServiceNote": OFFER_COPY.fr,
     "intro.toggle": "Premier service / nouveau client",
-    "intro.toggle.sub": "20 % de réduction sur le verre de balcon",
+    "intro.toggle.sub": OFFER_COPY.fr,
     "intro.on": "Oui",
     "intro.off": "Non",
-    "discount.deal": "✓ Offre de 20 % appliquée",
+    "discount.deal": OFFER_COPY.fr,
     "discount.offer": "Offre newsletter de novembre · Verre · Sols · Cadres · Garde-corps",
     "discount.offerShort": "Verre · Sols · Cadres · Garde-corps",
     "discount.heading": "Sélectionnez votre propriété et votre ligne pour le prix",
@@ -1355,8 +1356,8 @@ export default function PreppyLuxuryWidget() {
                   className="h-12 w-12 shrink-0 rounded-[14px] shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
                 />
                 <div className="min-w-0">
-                  <div className="inline-flex items-center rounded-full border border-[#C5A572]/80 bg-[#1A1408] px-3 py-1">
-                    <span className="text-[13px] font-semibold tracking-tight text-[#F2E5BE]">
+                  <div className="inline-flex max-w-full items-center rounded-2xl border border-[#C5A572]/80 bg-[#1A1408] px-3 py-1.5">
+                    <span className="text-left text-[13px] font-semibold leading-snug tracking-tight text-[#F2E5BE]">
                       {t("discount.deal")}
                     </span>
                   </div>
@@ -1715,7 +1716,7 @@ export default function PreppyLuxuryWidget() {
                       <span className="block text-[15px] font-semibold tracking-tight text-[#0D1B24]">
                         {t("intro.toggle")}
                       </span>
-                      <span className="mt-1 block text-[11px] uppercase tracking-[0.16em] text-[#6B7880]">
+                      <span className="mt-1 block text-[13px] leading-snug text-[#6B7880]">
                         {t("intro.toggle.sub")}
                       </span>
                     </span>
@@ -1799,7 +1800,7 @@ export default function PreppyLuxuryWidget() {
                       </motion.span>
                     </div>
                     {glassIntro && (
-                      <div className="text-[11px] uppercase tracking-[0.16em] text-[#0F7C82]">
+                      <div className="text-[13px] leading-snug text-[#0F7C82]">
                         {t("price.firstServiceNote")}
                       </div>
                     )}
