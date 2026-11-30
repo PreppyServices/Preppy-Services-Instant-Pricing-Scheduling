@@ -38,6 +38,8 @@ import HolidayFlyer from "./HolidayFlyer";
  *
  * URL PARAMETERS (all optional) — used for personalized SMS deep-links:
  *   ?b=Paraiso+Bay         Building name (case-insensitive, URL-encoded).
+ *   ?building=paraiso-bay  Same match, including a slug where spaces, plus
+ *                          signs, underscores, and hyphens are the same.
  *                          A catalog match skips the landing card, locks that
  *                          building, and opens the line picker. Change building
  *                          returns to the landing flow. An unknown name keeps
@@ -95,7 +97,7 @@ import HolidayFlyer from "./HolidayFlyer";
  *   updated `pricing` object and `verifiedBuildings` array — nothing else."
  */
 
-import { isBookableSlot, reserveDecision } from "../lib/slotRules";
+import { isBookableSlot, nextBookableSlot, reserveDecision } from "../lib/slotRules";
 import { track } from "@vercel/analytics";
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -167,6 +169,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.exterior": "Exterior detailing",
     "price.interiorAddon": "Interior glass (sliders and windows)",
     "price.estimated": "Estimated total",
+    "price.nextOpening": "Next opening: {label}",
     "price.regular": "Regular",
     "price.firstService": "First service",
     "price.firstServiceNote": "New-customer pricing · 20% off",
@@ -275,6 +278,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.exterior": "Detallado exterior",
     "price.interiorAddon": "Cristal interior (correderas y ventanas)",
     "price.estimated": "Total estimado",
+    "price.nextOpening": "Próximo horario: {label}",
     "price.regular": "Regular",
     "price.firstService": "Primer servicio",
     "price.firstServiceNote": "Precio para clientes nuevos · 20% de descuento",
@@ -383,6 +387,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "price.exterior": "Détaillage extérieur",
     "price.interiorAddon": "Verre intérieur (baies coulissantes et fenêtres)",
     "price.estimated": "Total estimé",
+    "price.nextOpening": "Prochain créneau: {label}",
     "price.regular": "Tarif habituel",
     "price.firstService": "Premier service",
     "price.firstServiceNote": "Tarif nouveau client · 20 % de réduction",
@@ -987,13 +992,18 @@ export default function PreppyLuxuryWidget() {
     }
   }, [leadId, customerName, building, unitLine, activeUnit, serviceType, total, glassIntro, includeInterior, lang, batchUtm]);
 
+  const slotRequest = React.useRef(0);
+
   const loadSlots = React.useCallback(async (notice?: "closed") => {
+    const requestId = slotRequest.current + 1;
+    slotRequest.current = requestId;
     setSlotState("loading");
     setSlots([]);
     setChosenSlot(null);
     setBookState(notice === "closed" ? "closed" : "idle");
     try {
       const data = await preppyJsonp(SCHEDULER_EXEC_URL + "?mode=availability");
+      if (requestId !== slotRequest.current) return;
       if (data && data.ok && Array.isArray(data.slots)) {
         setSlots(data.slots as SchedSlot[]);
         setSlotState("loaded");
@@ -1001,6 +1011,7 @@ export default function PreppyLuxuryWidget() {
         setSlotState("error");
       }
     } catch {
+      if (requestId !== slotRequest.current) return;
       setSlotState("error");
     }
   }, [SCHEDULER_EXEC_URL]);
@@ -1009,13 +1020,24 @@ export default function PreppyLuxuryWidget() {
     if (!building) return;
     safeTrack("check_availability", { building });
     setSchedOpen(true);
-    setBookState("idle");
-    setChosenSlot(null);
     setSigner((prev) => prev || customerName || "");
     setFullUnit((prev) => prev || activeUnit || "");
     handleBookingClick();
+    if (slotState === "loaded") {
+      setBookState("idle");
+      setChosenSlot(null);
+      return;
+    }
+    if (slotState === "loading") return;
     loadSlots();
-  }, [building, customerName, activeUnit, handleBookingClick, loadSlots]);
+  }, [building, customerName, activeUnit, handleBookingClick, loadSlots, slotState]);
+
+  React.useEffect(() => {
+    if (serviceType === "custom") return;
+    if (!building || total == null) return;
+    if (slotState !== "idle") return;
+    void loadSlots();
+  }, [serviceType, building, total, slotState, loadSlots]);
 
   // Required-contact validation before a residential booking is allowed.
   const phoneDigits = contactPhone.replace(/\D/g, "");
@@ -1139,6 +1161,11 @@ export default function PreppyLuxuryWidget() {
   const showAutoDetectedHint =
     !!unitLine && lineSource !== "none" && lineSource !== "url";
   const visibleSlots = slots.filter((slot) => isBookableSlot(slot.start, Date.now()));
+  const prefetchedOpening =
+    serviceType === "glass" && building && total != null && slotState === "loaded"
+      ? nextBookableSlot(slots, Date.now())
+      : null;
+  const nextOpening = prefetchedOpening && prefetchedOpening.label.trim() ? prefetchedOpening : null;
   const bookingMailto = `mailto:${INFO_EMAIL}?subject=${encodeURIComponent("Booking request")}&body=${encodeURIComponent(
     [
       `Slot: ${chosenSlot?.label || ""}`,
@@ -1756,6 +1783,11 @@ export default function PreppyLuxuryWidget() {
               </a>
             ) : (
               <>
+                {nextOpening ? (
+                  <p data-next-slot={nextOpening.start} className="mt-4 text-center text-[14px] text-[#5E6C75]">
+                    {t("price.nextOpening", { label: nextOpening.label })}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   onClick={openScheduler}

@@ -31,6 +31,32 @@ const byBuilding = resolveLandingBuilding(names, "?building=Gran%20Paraiso&line=
 check(byBuilding.building === "Gran Paraiso", "building param still resolves");
 check(byBuilding.line === "01", "building param keeps line 01");
 
+const slugLine = resolveLandingBuilding(
+  ["Missoni Baia", "Gran Paraiso"],
+  "?building=missoni-baia&line=03",
+  (building, line) => building === "Missoni Baia" && line === "03"
+);
+check(slugLine.building === "Missoni Baia", "missoni-baia resolves the catalog name");
+check(slugLine.line === "03", "missoni-baia keeps line 03");
+check(slugLine.buildingUnmatched === false, "a slug match is not unmatched");
+
+const missoniB = resolveLandingBuilding(
+  ["Missoni Baia"],
+  "?b=Missoni%20Baia&line=03",
+  (building, line) => building === "Missoni Baia" && line === "03"
+);
+check(
+  missoniB.building === "Missoni Baia" && missoniB.line === "03",
+  "?b=Missoni Baia line 03 still resolves"
+);
+
+const badLine = resolveLandingBuilding(
+  ["Missoni Baia"],
+  "?building=missoni-baia&line=99",
+  () => false
+);
+check(badLine.building === "Missoni Baia" && badLine.line === "", "an unknown line does not invent a line");
+
 const unmatched = resolveLandingBuilding(names, "?b=Not%20A%20Tower", lineExists);
 check(unmatched.building === "", "unmatched param stays empty");
 check(unmatched.buildingUnmatched === true, "unmatched param sets the unmatched flag");

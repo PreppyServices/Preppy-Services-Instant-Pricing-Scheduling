@@ -1,9 +1,10 @@
 /**
- * ?b= that matches a catalog building locks the line picker.
- * Unknown ?b=, ?building=, and a bare visit stay on the landing flow.
+ * ?b= or ?building= that matches a catalog building locks the line picker.
+ * A slug (spaces, plus signs, underscores, and hyphens) matches the same name.
+ * An unknown building param and a bare visit stay on the landing flow.
  * Intro pricing still turns on only when the link asks for it.
  */
-import { resolveDeepLinkLanding } from "../lib/catalogBuilding.ts";
+import { matchCatalogBuilding, resolveDeepLinkLanding } from "../lib/catalogBuilding.ts";
 import { firstServicePrice, INTRO_RATE, isIntroRequest } from "../lib/introPricing.ts";
 
 const failures: string[] = [];
@@ -39,7 +40,56 @@ const emptyB = resolveDeepLinkLanding("?b=", names);
 check(emptyB.mode === "landing", "empty ?b= falls back to the landing flow");
 
 const alias = resolveDeepLinkLanding("?building=Gran%20Paraiso", names);
-check(alias.mode === "landing", "?building= keeps the normal landing flow");
+check(
+  alias.mode === "locked" && alias.building === "Gran Paraiso",
+  "?building= locks the line picker when the catalog name matches"
+);
+
+const slug = resolveDeepLinkLanding("?building=gran-paraiso", names);
+check(slug.mode === "locked" && slug.building === "Gran Paraiso", "a hyphen slug locks the building");
+
+const underscored = resolveDeepLinkLanding("?b=gran_paraiso", names);
+check(
+  underscored.mode === "locked" && underscored.building === "Gran Paraiso",
+  "underscores match spaces"
+);
+
+const unknownBuilding = resolveDeepLinkLanding("?building=Not%20A%20Real%20Building", names);
+check(unknownBuilding.mode === "landing", "unknown ?building= stays on the landing flow");
+
+const missoni = resolveDeepLinkLanding("?building=missoni-baia&line=03", ["Missoni Baia", "Gran Paraiso"]);
+check(
+  missoni.mode === "locked" && missoni.building === "Missoni Baia",
+  "missoni-baia locks Missoni Baia"
+);
+
+check(
+  matchCatalogBuilding(["Missoni Baia"], "missoni baia") === "Missoni Baia",
+  "spaced lowercase matches Missoni Baia"
+);
+check(
+  matchCatalogBuilding(["Missoni Baia"], "missoni+baia") === "Missoni Baia",
+  "plus signs match spaces"
+);
+check(
+  matchCatalogBuilding(["Missoni Baia"], "Missoni Baia") === "Missoni Baia",
+  "the exact catalog name still matches"
+);
+check(
+  matchCatalogBuilding(["Foo Bar", "Foo-Bar"], "foo_bar") === null,
+  "two catalog names that normalize together stay unmatched"
+);
+check(
+  matchCatalogBuilding(
+    ["Aria Reserve North", "Aria Reserve South", "Aria Reserve South Tower"],
+    "Aria Reserve"
+  ) === null,
+  "Aria Reserve does not select a tower"
+);
+check(
+  matchCatalogBuilding(["Aria Reserve South Tower"], "Aria Reserve South T") === null,
+  "a prefix is not a slug match"
+);
 
 const weird = resolveDeepLinkLanding("?b=%00", names);
 check(weird.mode === "landing", "a non-catalog ?b= does not throw");

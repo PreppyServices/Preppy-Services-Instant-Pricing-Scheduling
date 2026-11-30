@@ -1,11 +1,22 @@
-/** Exact catalog-name match used by the quote widget. No prefix alias. */
+/** Lowercase, with spaces, plus signs, underscores, and hyphens treated as one separator. */
+function catalogBuildingKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[+_\s-]+/g, " ").trim();
+}
+
+/**
+ * Catalog-name match used by the quote widget.
+ * Exact after the slug key above. No prefix or fuzzy match.
+ * Two catalog names that share a key stay unmatched.
+ */
 export function matchCatalogBuilding(
   names: readonly string[],
   raw: string | null | undefined
 ): string | null {
-  const query = (raw ?? "").trim().toLowerCase();
+  const query = catalogBuildingKey(raw ?? "");
   if (!query) return null;
-  return names.find((name) => name.toLowerCase() === query) ?? null;
+  const hits = names.filter((name) => catalogBuildingKey(name) === query);
+  if (hits.length !== 1) return null;
+  return hits[0];
 }
 
 export type LandingBuilding = {
@@ -17,8 +28,8 @@ export type LandingBuilding = {
 
 /**
  * Building and exact line from a quote URL. An organic visit (no b or
- * building param) stays empty. A deep link resolves only on an exact catalog
- * name. An unmatched param stays empty and sets the unmatched flag.
+ * building param) stays empty. A deep link resolves on a catalog name or its
+ * slug. An unmatched param stays empty and sets the unmatched flag.
  */
 export function resolveLandingBuilding(
   names: readonly string[],
@@ -43,17 +54,17 @@ export type DeepLinkLanding =
   | { mode: "landing" };
 
 /**
- * A `?b=` value that matches a catalog building skips the landing card and
- * locks that building on the line picker. An unknown `?b=`, a `?building=`
- * alias, or no building param keeps the normal landing flow.
+ * A `?b=` or `?building=` value that matches a catalog building skips the
+ * landing card and locks that building on the line picker. An unknown value,
+ * or no building param, keeps the normal landing flow.
  */
 export function resolveDeepLinkLanding(
   search: string,
   names: readonly string[]
 ): DeepLinkLanding {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-  if (!params.has("b")) return { mode: "landing" };
-  const matched = matchCatalogBuilding(names, params.get("b"));
+  if (!params.has("b") && !params.has("building")) return { mode: "landing" };
+  const matched = matchCatalogBuilding(names, params.get("b") || params.get("building"));
   if (!matched) return { mode: "landing" };
   return { mode: "locked", building: matched };
 }

@@ -316,13 +316,13 @@ const movedLines: MovedLine[] = [
     ["PH06", 120, 150, 30],
   ]),
   ...locks("Missoni Baia", [
-    ["02", 320, 330, 110],
-    ["03", 260, 340, 80],
-    ["04", 120, 150, 30],
+    ["02", 320, 396, 110],
+    ["03", 260, 408, 80],
+    ["04", 120, 180, 30],
     ...Array.from({ length: 19 }, (_, index): [string, number, number, number] => [
       `${38 + index}02`,
       320,
-      330,
+      396,
       110,
     ]),
   ]),
@@ -368,7 +368,8 @@ check("moved lines keep the original regular interior quote", () => {
     const regularInterior = interiorQuote(row.building, row.line, row.newExterior, false);
     const introInterior = interiorQuote(row.building, row.line, row.newExterior, true);
     const introExterior = firstServicePrice(row.newExterior);
-    const expectedInterior = interiorTier(row.newExterior);
+    const pinnedInterior = pricing[row.building]?.interiorOverrides?.[row.line];
+    const expectedInterior = pinnedInterior != null ? pinnedInterior : interiorTier(row.newExterior);
     const expectedIntroInterior = firstServicePrice(expectedInterior);
     if (regularInterior !== expectedInterior) {
       throw new Error(
@@ -490,7 +491,7 @@ check("Nov 13 2026 approved balcony quotes", () => {
     ["Gran Paraiso", "PH01", 550, 440],
     ["Paraiso Bay", "08", 200, 160],
     ["Paraiso Bayviews", "02", 170, 136],
-    ["Missoni Baia", "04", 150, 120],
+    ["Missoni Baia", "04", 180, 144],
     ["Elysee", "NE", 450, 360],
     ["Elysee Miami", "NE", 450, 360],
     ["Paraiso Bay", "07", 280, 224],
@@ -511,12 +512,12 @@ check("Nov 13 2026 approved balcony quotes", () => {
   assertPrice("Aria Reserve South", "03", 200);
   assertPrice("Aria Reserve South", "04", 190);
   assertPrice("Aria Reserve South", "06", 200);
-  assertPrice("Missoni Baia", "01", 300);
-  assertPrice("Missoni Baia", "05", 220);
-  assertPrice("Missoni Baia", "06", 220);
-  assertPrice("Missoni Baia", "3801", 300);
-  assertPrice("Missoni Baia", "3803", 450);
-  assertPrice("Missoni Baia", "5606", 220);
+  assertPrice("Missoni Baia", "01", 360);
+  assertPrice("Missoni Baia", "05", 264);
+  assertPrice("Missoni Baia", "06", 264);
+  assertPrice("Missoni Baia", "3801", 360);
+  assertPrice("Missoni Baia", "3803", 540);
+  assertPrice("Missoni Baia", "5606", 264);
   assertPrice("Aria on the Bay", "03", 180);
   assertPrice("Aria on the Bay", "04", 180);
   assertPrice("Aria on the Bay", "05", 160);
@@ -533,6 +534,73 @@ check("Nov 13 2026 approved balcony quotes", () => {
   }
   if (interiorQuote("Gran Paraiso", "01", 450, false) !== interiorTier(450)) {
     throw new Error("Gran Paraiso 01 interior left the balcony tier");
+  }
+});
+
+check("Missoni Baia interiors stay at the pre-raise amounts", () => {
+  const entry = pricing["Missoni Baia"];
+  if (!entry) throw new Error("Missoni Baia missing");
+  const expected: Record<string, number> = {
+    "01": 150,
+    "02": 150,
+    "03": 150,
+    "04": 50,
+    "05": 100,
+    "06": 100,
+  };
+  for (let floor = 38; floor <= 56; floor += 1) {
+    expected[`${floor}01`] = 150;
+    expected[`${floor}02`] = 150;
+    expected[`${floor}03`] = 225;
+    expected[`${floor}06`] = 100;
+  }
+  const lines = Object.keys(entry.lines).sort();
+  const pinned = Object.keys(expected).sort();
+  if (lines.join() !== pinned.join()) {
+    throw new Error(`Missoni line keys drifted from interior pins: ${lines.join(",")}`);
+  }
+  if (entry.lines["3804"] != null || entry.lines["3805"] != null) {
+    throw new Error("Missoni gained a high-floor key for line 04 or 05");
+  }
+  for (const line of lines) {
+    const override = entry.interiorOverrides?.[line];
+    if (override !== expected[line]) {
+      throw new Error(`Missoni ${line} interior override ${override}, expected ${expected[line]}`);
+    }
+    const regular = interiorQuote("Missoni Baia", line, entry.lines[line], false);
+    const intro = interiorQuote("Missoni Baia", line, entry.lines[line], true);
+    if (regular !== expected[line]) {
+      throw new Error(`Missoni ${line} interior ${regular}, expected ${expected[line]}`);
+    }
+    if (intro !== firstServicePrice(expected[line])) {
+      throw new Error(`Missoni ${line} intro interior ${intro}, expected ${firstServicePrice(expected[line])}`);
+    }
+  }
+  const regulars: Record<string, number> = {
+    "01": 360,
+    "02": 396,
+    "03": 408,
+    "04": 180,
+    "05": 264,
+    "06": 264,
+  };
+  for (let floor = 38; floor <= 56; floor += 1) {
+    regulars[`${floor}01`] = 360;
+    regulars[`${floor}02`] = 396;
+    regulars[`${floor}03`] = 540;
+    regulars[`${floor}06`] = 264;
+  }
+  for (const [line, price] of Object.entries(regulars)) {
+    assertPrice("Missoni Baia", line, price);
+    if (firstServicePrice(price) !== Math.round(price * 0.8)) {
+      throw new Error("first service math left Math.round");
+    }
+  }
+  if (matchCatalogBuilding(Object.keys(pricing), "missoni-baia") !== "Missoni Baia") {
+    throw new Error("missoni-baia did not resolve to Missoni Baia");
+  }
+  if (matchCatalogBuilding(Object.keys(pricing), "Aria Reserve") !== null) {
+    throw new Error("Aria Reserve selected a tower from the live catalog");
   }
 });
 

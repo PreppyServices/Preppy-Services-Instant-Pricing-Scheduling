@@ -194,6 +194,11 @@ check(llmsBody.includes("Preppy Services"), "/llms.txt must contain Preppy Servi
 check(llmsBody.includes("https://quote.preppyservices.com"), "/llms.txt missing quote URL");
 check(llmsBody.includes("Get an instant quote at quote.preppyservices.com."), "/llms.txt missing the quote line");
 check(llmsBody.includes("Trusted, careful glass and home care."), "/llms.txt missing the care line");
+check(
+  llmsBody.includes("covering the glass and frames."),
+  "/llms.txt must cover the glass and frames"
+);
+check(!llmsBody.includes("balcony floors"), "/llms.txt must not mention balcony floors");
 check(llmsBody.includes("Details on request."), "/llms.txt missing details on request");
 check(llmsBody.includes("info@preppyservices.com"), "/llms.txt missing email");
 check(!/water[\s-]*fed/i.test(llmsBody), "/llms.txt must not say water fed");
