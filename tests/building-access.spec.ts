@@ -130,6 +130,17 @@ test("checkbox blocks booking, then the access card uses a known building email"
   await expect(message).toContainText("Joe Lanigan");
   await expect(message).toContainText("305-414-0305");
   await expect(message).toContainText("Thank you, Alex");
+  await expect(message).toContainText("unit 3204");
+  await expect(page.getByText("Wed Dec 2, 8:00 AM", { exact: true })).toBeVisible();
+
+  const receipt = page.locator("[data-booking-receipt]");
+  await expect(receipt).toContainText("Exterior detailing");
+  await expect(receipt).toContainText("$210");
+  await expect(receipt).toContainText("For changes, call 305-414-0305.");
+  const receiptText = await receipt.innerText();
+  expect(receiptText).not.toContain("Wed Dec 2");
+  expect(receiptText).not.toContain("3204");
+  expect(receiptText.replaceAll("305-414-0305", "")).not.toMatch(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212-]/);
 
   const mailto = page.locator("[data-building-access-mailto]");
   await expect(mailto).toHaveAttribute(

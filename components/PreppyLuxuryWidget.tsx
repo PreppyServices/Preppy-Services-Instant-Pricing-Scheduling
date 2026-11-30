@@ -31,7 +31,13 @@ import {
 } from "../lib/introPricing";
 import { quotesByUnit, resolveUnitQuote, type PricedSource } from "../lib/lineResolver";
 import { SCHEDULER_EXEC_URL } from "../lib/schedulerExec";
-import { BUILDING_ACCESS_COPY, buildingAccessEmail, splitVisitLabel } from "../lib/buildingAccess";
+import {
+  BOOKING_CHANGES_LINE,
+  BUILDING_ACCESS_COPY,
+  bookedServiceSummary,
+  buildingAccessEmail,
+  splitVisitLabel,
+} from "../lib/buildingAccess";
 import BuildingAccessCard from "./BuildingAccessCard";
 import HolidayFlyer from "./HolidayFlyer";
 /**
@@ -826,6 +832,8 @@ export default function PreppyLuxuryWidget() {
     "idle"
   );
   const [confirmedLabel, setConfirmedLabel] = React.useState<string>("");
+  const [bookedServices, setBookedServices] = React.useState<string>("");
+  const [bookedPrice, setBookedPrice] = React.useState<string>("");
   const [fullUnit, setFullUnit] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [buildingNotifyAck, setBuildingNotifyAck] = React.useState(false);
@@ -1123,6 +1131,20 @@ export default function PreppyLuxuryWidget() {
           slot: typeof res.label === "string" && res.label ? res.label : chosenSlot.label,
         });
         setConfirmedLabel(res.label || chosenSlot.label);
+        setBookedServices(
+          bookedServiceSummary({
+            serviceType,
+            intro: glassIntro,
+            interior: includeInterior,
+            labels: {
+              exterior: t("price.exterior"),
+              firstService: t("price.firstService"),
+              interior: t("price.interiorAddon"),
+              custom: t("service.custom.title"),
+            },
+          })
+        );
+        setBookedPrice(total != null ? `$${total}` : "");
         setBookState("done");
       } else if (res && res.reason === "slot_taken") {
         safeTrack("booking_taken");
@@ -1151,6 +1173,8 @@ export default function PreppyLuxuryWidget() {
     unitLine,
     total,
     glassIntro,
+    includeInterior,
+    t,
     contactEmail,
     contactPhone,
     leadId,
@@ -1923,6 +1947,11 @@ export default function PreppyLuxuryWidget() {
                   {t("sched.successTitle")}
                 </div>
                 <div className="mt-2 text-[15px] font-medium text-[#0D1B24]">{confirmedLabel}</div>
+                <div data-booking-receipt className="mt-3 text-[14px] leading-relaxed text-[#0D1B24]">
+                  {bookedServices ? <div data-booked-services>{bookedServices}</div> : null}
+                  {bookedPrice ? <div data-booked-price>{bookedPrice}</div> : null}
+                  <div className="mt-2">{BOOKING_CHANGES_LINE}</div>
+                </div>
                 <div className="mt-2 text-[13px] leading-relaxed text-[#5E6C75]">
                   {contactPhone.trim() ? t("sched.successBody") : t("sched.successConfirm")}
                 </div>

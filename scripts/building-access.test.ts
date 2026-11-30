@@ -13,10 +13,13 @@ import {
 } from "../data/buildingAccess.ts";
 import { buildResidentialBookQuery } from "../lib/batchUtm.ts";
 import {
+  BOOKING_CHANGES_LINE,
   BUILDING_ACCESS_ARRIVAL,
   BUILDING_ACCESS_CLEARANCE,
   BUILDING_ACCESS_COPY,
   PREPPY_ACCESS_PHONE,
+  bookedServiceSummary,
+  bookingReceiptTemplate,
   buildingAccessConfirmationHtml,
   buildingAccessConfirmationText,
   buildingAccessCustomerLines,
@@ -160,6 +163,48 @@ check(htmlBlock.includes(BUILDING_ACCESS_ARRIVAL), "confirmation html has the ar
 check(htmlBlock.includes(BUILDING_ACCESS_CLEARANCE), "confirmation html has the clearance line");
 check(!customerLineHasDash(BUILDING_ACCESS_ARRIVAL), "arrival line has a dash");
 check(!customerLineHasDash(BUILDING_ACCESS_CLEARANCE), "clearance line has a dash");
+
+const receipt = bookingReceiptTemplate();
+check(receipt.includes("Date: {date}"), "receipt names the date");
+check(receipt.includes("Time: {time}"), "receipt names the time");
+check(receipt.includes("Unit: {unit}"), "receipt names the unit");
+check(receipt.includes("Services: {services}"), "receipt names the services");
+check(receipt.includes("Price: {price}"), "receipt names the price");
+check(receipt.includes(BOOKING_CHANGES_LINE), "receipt has the changes line");
+check(textBlock.includes(receipt), "confirmation text includes the booking receipt");
+check(htmlBlock.includes("Date: {date}"), "confirmation html includes the date");
+check(htmlBlock.includes("Services: {services}"), "confirmation html includes the services");
+check(htmlBlock.includes("Price: {price}"), "confirmation html includes the price");
+check(htmlBlock.includes(BOOKING_CHANGES_LINE), "confirmation html includes the changes line");
+check(!customerLineHasDash(BOOKING_CHANGES_LINE), "changes line has a dash");
+check(
+  bookedServiceSummary({
+    serviceType: "glass",
+    intro: false,
+    interior: false,
+    labels: {
+      exterior: "Exterior detailing",
+      firstService: "First service",
+      interior: "Interior glass (sliders and windows)",
+      custom: "Custom Job",
+    },
+  }) === "Exterior detailing",
+  "a regular booking names exterior detailing"
+);
+check(
+  bookedServiceSummary({
+    serviceType: "glass",
+    intro: true,
+    interior: true,
+    labels: {
+      exterior: "Exterior detailing",
+      firstService: "First service",
+      interior: "Interior glass (sliders and windows)",
+      custom: "Custom Job",
+    },
+  }) === "Exterior detailing, First service. Interior glass (sliders and windows)",
+  "intro plus interior keeps both services"
+);
 check(textBlock.includes("Joe Lanigan"), "confirmation text names the technician");
 check(textBlock.includes("{building}"), "confirmation text keeps the building placeholder");
 check(htmlBlock.includes("<h2>Building access, please do this now</h2>"), "confirmation html title");

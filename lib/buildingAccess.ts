@@ -6,6 +6,51 @@ export { buildingAccessEmail } from "../data/buildingAccess";
 
 export const PREPPY_ACCESS_PHONE = "305-414-0305";
 
+export const BOOKING_CHANGES_LINE = `For changes, call ${PREPPY_ACCESS_PHONE}.`;
+
+export type BookedServiceKind = "glass" | "custom";
+
+/** Service names the resident already saw on the quote, joined without a dash. */
+export function bookedServiceSummary(input: {
+  serviceType: BookedServiceKind;
+  intro: boolean;
+  interior: boolean;
+  labels: {
+    exterior: string;
+    firstService: string;
+    interior: string;
+    custom: string;
+  };
+}): string {
+  switch (input.serviceType) {
+    case "custom":
+      return input.labels.custom;
+    case "glass": {
+      const exterior = input.intro
+        ? `${input.labels.exterior}, ${input.labels.firstService}`
+        : input.labels.exterior;
+      if (!input.interior) return exterior;
+      return `${exterior}. ${input.labels.interior}`;
+    }
+    default: {
+      const neverType: never = input.serviceType;
+      return neverType;
+    }
+  }
+}
+
+/** Labeled booking record for the confirmation email. Placeholders stay literal. */
+export function bookingReceiptTemplate(): string {
+  return [
+    "Date: {date}",
+    "Time: {time}",
+    "Unit: {unit}",
+    "Services: {services}",
+    "Price: {price}",
+    BOOKING_CHANGES_LINE,
+  ].join("\n");
+}
+
 export type BuildingAccessLang = "en" | "es" | "fr";
 
 export const BUILDING_ACCESS_ARRIVAL = "Arrivals are 9 AM or later.";
@@ -130,6 +175,8 @@ export function buildingAccessCustomerLines(): string[] {
   });
   lines.push(sample);
   lines.push(
+    BOOKING_CHANGES_LINE,
+    bookingReceiptTemplate(),
     buildingAccessSubject({ unit: "3204", date: "Wed Dec 2" }),
     buildingAccessMessage({
       building: "{building}",
@@ -162,7 +209,14 @@ export function buildingAccessConfirmationText(): string {
     time: "{time}",
     residentName: "{resident name}",
   });
-  return [CONFIRMATION_TITLE, CONFIRMATION_BODY, CONFIRMATION_ARRIVAL, CONFIRMATION_CLEARANCE, message].join("\n\n");
+  return [
+    CONFIRMATION_TITLE,
+    CONFIRMATION_BODY,
+    CONFIRMATION_ARRIVAL,
+    CONFIRMATION_CLEARANCE,
+    message,
+    bookingReceiptTemplate(),
+  ].join("\n\n");
 }
 
 /**
@@ -187,5 +241,7 @@ export function buildingAccessConfirmationHtml(): string {
     `<p>${CONFIRMATION_CLEARANCE}</p>`,
     `<p><a href="${href}">Email my building</a></p>`,
     `<p>${message}</p>`,
+    "<p>Date: {date}<br>Time: {time}<br>Unit: {unit}<br>Services: {services}<br>Price: {price}</p>",
+    `<p>${BOOKING_CHANGES_LINE}</p>`,
   ].join("\n");
 }
