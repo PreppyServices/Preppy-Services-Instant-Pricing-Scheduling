@@ -22,6 +22,7 @@ import {
   storefrontFormProblems,
   storefrontReserveLabel,
   storefrontTierById,
+  type StorefrontTier,
   type StorefrontTierId,
 } from "../lib/storefrontCopy";
 import {
@@ -140,6 +141,32 @@ function Field({
         className="min-h-11 w-full max-w-full rounded-2xl border border-[#E6DED4] bg-[#FBFAF8] px-4 py-3 text-base text-[#0D1B24] outline-none focus:border-[#0F7C82] focus:bg-white"
       />
     </label>
+  );
+}
+
+function TierPrice({
+  tier,
+  onDark,
+  centered = false,
+}: {
+  tier: StorefrontTier;
+  onDark: boolean;
+  centered?: boolean;
+}) {
+  return (
+    <div className={`mt-3 ${centered ? "text-center" : ""}`}>
+      <span data-storefront-price className="block text-[32px] font-semibold leading-none">
+        {storefrontCardPriceLabel(tier)}
+      </span>
+      <span
+        data-storefront-visits
+        className={`mt-2 inline-block max-w-full rounded-2xl px-3 py-2 text-lg font-bold leading-snug ${
+          onDark ? "bg-white text-[#0B5E63]" : "bg-[#103845] text-white"
+        }`}
+      >
+        {STOREFRONT_COPY.cardVisits}
+      </span>
+    </div>
   );
 }
 
@@ -317,13 +344,14 @@ export default function StorefrontBooking({
             <p className="mt-4 text-base font-medium">{chosen.day}</p>
             <p className="mt-1 text-base font-medium">{chosen.time}</p>
             <p className="mt-4 text-base font-medium text-[#243740]">{storefrontCardName(selectedTier.id)}</p>
-            <p data-storefront-price className="mt-2 text-[32px] font-semibold leading-none text-[#0D1B24]">
-              {storefrontCardPriceLabel(selectedTier)}
-            </p>
-            {selectedTier.distance ? (
-              <p className="mt-3 text-base text-[#243740]">{selectedTier.distance}</p>
+            {selectedTier.detail ? (
+              <p className="mt-2 text-base text-[#243740]">{selectedTier.detail}</p>
             ) : null}
-            <p className="mt-3 text-base text-[#243740]">{STOREFRONT_COPY.visitLine}</p>
+            <div className="text-[#0D1B24]">
+              <TierPrice tier={selectedTier} onDark={false} centered />
+            </div>
+            <p className="mt-4 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.firstVisitMix}</p>
+            <p className="mt-2 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.ongoingVisits}</p>
             <p className="mt-4 text-base text-[#243740]">{STOREFRONT_COPY.insured}</p>
           </div>
         </div>
@@ -353,12 +381,17 @@ export default function StorefrontBooking({
             </picture>
           </figure>
           <h1
-            className="mt-3 text-center text-[28px] font-medium leading-tight text-[#243740]"
+            className="mt-3 text-center text-[28px] font-medium leading-tight text-[#0D1B24]"
             style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 500 }}
           >
             {STOREFRONT_COPY.headline}
           </h1>
-          <p className="mt-1 text-center text-base leading-snug text-[#243740]">{STOREFRONT_COPY.method}</p>
+          <p
+            data-storefront-callout
+            className="mt-2 text-center text-[28px] font-bold leading-tight text-[#0D1B24]"
+          >
+            {STOREFRONT_COPY.callout}
+          </p>
         </header>
 
         <fieldset data-storefront-plan>
@@ -390,18 +423,15 @@ export default function StorefrontBooking({
                     }}
                   />
                   <span className="block text-base font-medium leading-snug">{storefrontCardName(tier.id)}</span>
-                  <span data-storefront-price className="mt-2 block text-[32px] font-semibold leading-none">
-                    {storefrontCardPriceLabel(tier)}
-                  </span>
-                  {tier.distance ? (
-                    <span className="mt-2 block text-base leading-snug">{tier.distance}</span>
+                  {tier.detail ? (
+                    <span className="mt-1 block text-base leading-snug">{tier.detail}</span>
                   ) : null}
+                  <TierPrice tier={tier} onDark={selected} />
                 </label>
               );
             })}
           </div>
         </fieldset>
-        <p className="mt-3 text-base leading-snug text-[#243740]">{STOREFRONT_COPY.visitLine}</p>
 
         <form
           id="storefront-booking"
@@ -412,8 +442,10 @@ export default function StorefrontBooking({
           noValidate
         >
           <fieldset>
-            <legend className="text-base text-[#5A6972]">{STOREFRONT_COPY.firstVisit}</legend>
-            <p className="mt-1 text-base text-[#5E6C75]">{STOREFRONT_COPY.slotHint}</p>
+            <legend className="text-base font-semibold text-[#0D1B24]">{STOREFRONT_COPY.firstVisit}</legend>
+            <p className="mt-2 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.slotHint}</p>
+            <p className="mt-2 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.firstVisitMix}</p>
+            <p className="mt-2 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.ongoingVisits}</p>
             {slotState === "error" ? (
               <div className="mt-3">
                 <p className="text-base leading-relaxed text-[#5E6C75]">{STOREFRONT_COPY.error}</p>

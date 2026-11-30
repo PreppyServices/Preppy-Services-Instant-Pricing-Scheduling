@@ -123,7 +123,6 @@ const visible = [
   ...STOREFRONT_TIER_LIST.flatMap((tier) => [
     tier.name,
     tier.detail,
-    tier.distance ?? "",
     tier.priceLabel ?? "",
     storefrontCardName(tier.id),
     storefrontCardPriceLabel(tier),
@@ -141,23 +140,38 @@ check(!/\blicen[sc]ed\b/i.test(blob), "no license claim");
 check(!/workers/i.test(blob), "no workers comp claim");
 check(!/inside and outside every visit/i.test(blob), "visits are not inside and outside every time");
 check(!/inside and out every visit/i.test(blob), "visits are not inside and out every time");
-check(blob.includes("3 exterior only and 1 inside and out"), "the visit mix says exterior only");
+check(!blob.includes("3 exterior only"), "storefront copy does not split the month into 3 exterior visits");
+check(!/inside and out/i.test(blob), "storefront copy does not say inside and out");
+check(blob.includes("4 weekly exterior visits and 1 interior visit per month"), "the monthly price states both visit types");
+check(blob.includes("4 weekly exterior visits, 1 interior visit per month"), "each card states both visit types");
 check(blob.includes("$240 a month"), "near tiny storefront stays $240 a month");
 check(blob.includes("$360 a month"), "far tiny storefront is $360 a month");
 check(blob.includes("$400 a month"), "medium storefront is $400 a month");
 check(blob.includes("$600 a month"), "large storefront is $600 a month");
-check(blob.includes("within about 200 meters of an existing Preppy account"), "near tiny distance label");
-check(blob.includes("more than about 200 meters away"), "far tiny distance label");
+check(!/200\s*meters?/i.test(blob), "storefront copy does not mention 200 meters");
+check(!/\b200m\b/i.test(blob), "storefront copy does not mention 200m");
+check(!/existing Preppy account/i.test(blob), "storefront copy does not mention an existing account");
+check(!/proximity/i.test(blob), "storefront copy does not mention proximity");
 check(blob.includes("Not sure / larger, price after a walk by"), "unclear sizes have a walk by option");
-check(blob.includes("under about 22 ft of glass"), "tiny size is on the page");
-check(blob.includes("about 25 to 45 ft of glass"), "medium size is on the page");
-check(blob.includes("about 50 ft of glass or more"), "large size is on the page");
+check(blob.includes("under about 12 ft of glass"), "tiny size is on the page");
+check(blob.includes("up to about 22 ft of glass"), "small size is on the page");
+check(blob.includes("about 22 to 45 ft of glass"), "medium size is on the page");
+check(blob.includes("over 45 ft of glass"), "large size is on the page");
 check(!blob.includes("20%"), "storefront copy has no percent discount");
 check(!blob.includes("$192"), "near tiny storefront is not shown at a discount");
 check(!blob.includes("$288"), "far tiny storefront is not shown at a discount");
 check(!blob.includes("$320"), "medium storefront is not shown at a discount");
 check(!blob.includes("$480"), "large storefront is not shown at a discount");
-check(blob.includes("Trusted, careful glass and home care."), "the service line is plain care copy");
+check(!blob.includes("Trusted, careful glass and home care"), "the storefront view drops the care line");
+check(!/coordinat/i.test(blob), "the page does not mention coordinating an interior visit");
+const residentialCare = [
+  readFileSync(join(process.cwd(), "lib/businessSchema.ts"), "utf8"),
+  readFileSync(join(process.cwd(), "lib/llmsTxt.ts"), "utf8"),
+].join("\n");
+check(
+  residentialCare.includes("Trusted, careful glass and home care."),
+  "residential schema and llms.txt keep the care line"
+);
 check(!/water[\s-]*fed/i.test(blob), "visible copy does not say water fed");
 check(!/\bladders?\b/i.test(blob), "visible copy does not say ladders");
 check(!/\blifts?\b/i.test(blob), "visible copy does not say lifts");
@@ -208,9 +222,12 @@ check(
 
 const cardCopy = [
   STOREFRONT_COPY.headline,
-  STOREFRONT_COPY.visitLine,
-  STOREFRONT_TIERS.tiny.distance,
-  STOREFRONT_TIERS.tinyfar.distance,
+  STOREFRONT_COPY.callout,
+  STOREFRONT_COPY.cardVisits,
+  STOREFRONT_TIERS.tiny.detail,
+  STOREFRONT_TIERS.tinyfar.detail,
+  STOREFRONT_TIERS.medium.detail,
+  STOREFRONT_TIERS.large.detail,
   STOREFRONT_COPY.walkbyCard,
   STOREFRONT_COPY.addDetails,
   ...STOREFRONT_TIER_LIST.flatMap((tier) => [
@@ -219,19 +236,26 @@ const cardCopy = [
     storefrontReserveLabel(tier),
   ]),
 ].join("\n");
-check(STOREFRONT_COPY.headline === "Storefront glass, one flat price.", "banner headline");
+check(STOREFRONT_COPY.headline === "Exterior storefront glass, one flat price", "banner headline");
 check(
-  STOREFRONT_COPY.visitLine === "4 visits a month. 3 exterior only and 1 inside and out.",
-  "one visit line under the cards"
+  STOREFRONT_COPY.callout === "4 weekly exterior visits and 1 interior visit per month",
+  "callout under the headline"
 );
 check(
-  STOREFRONT_TIERS.tiny.distance === "within about 200 meters of an existing Preppy account",
-  "near tiny shops stay at the existing account distance"
+  STOREFRONT_COPY.cardVisits === "4 weekly exterior visits, 1 interior visit per month",
+  "card visit line"
 );
 check(
-  STOREFRONT_TIERS.tinyfar.distance === "more than about 200 meters away",
-  "far tiny shops are more than about 200 meters away"
+  STOREFRONT_TIERS.tiny.detail ===
+    "Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage",
+  "tiny size is a compact frontage"
 );
+check(
+  STOREFRONT_TIERS.tinyfar.detail === "Small single bay storefront, up to about 22 ft of glass",
+  "small size is a single bay"
+);
+check(!("distance" in STOREFRONT_TIERS.tiny), "tiny tier has no proximity field");
+check(!("distance" in STOREFRONT_TIERS.tinyfar), "small tier has no proximity field");
 check(!cardCopy.includes("20%"), "card text has no percent discount");
 check(!/discount/i.test(cardCopy), "card text has no discount wording");
 check(!/20 percent/i.test(cardCopy), "card text has no spelled out percent discount");
@@ -240,18 +264,34 @@ check(
   "card text is not a discounted amount"
 );
 
-check(booking.includes("{storefrontCardPriceLabel(tier)}"), "the cards render the shared price label");
+check(booking.includes("data-storefront-price"), "the cards render the shared price label");
+check(booking.includes("{STOREFRONT_COPY.cardVisits}"), "every tier card renders the visit mix beside the price");
 check(booking.includes("{STOREFRONT_COPY.headline}"), "the page renders the banner headline");
-check(booking.includes("{tier.distance}"), "the tiny cards render the distance label");
-check(booking.includes("{STOREFRONT_COPY.visitLine}"), "the page renders the visit line");
+check(booking.includes("{STOREFRONT_COPY.callout}"), "the page renders the headline callout");
+check(booking.includes("data-storefront-callout"), "the callout is marked for the storefront view");
+check(!booking.includes("tier.distance"), "the cards do not render a proximity label");
+check(!booking.includes("STOREFRONT_COPY.method"), "the page does not render the care line");
+check(!booking.includes("STOREFRONT_COPY.visitLine"), "the page does not render the old visit line");
+check(booking.includes("{tier.detail}"), "the cards render the glass size");
+check(booking.includes("{STOREFRONT_COPY.firstVisitMix}"), "booking says the first visit is interior and exterior");
+check(booking.includes("{STOREFRONT_COPY.ongoingVisits}"), "booking says later exterior visits happen overnight");
 check(booking.includes("storefront-glass-1200.webp"), "the banner uses the storefront glass photo");
 check(booking.includes("storefront-glass-1200.jpg"), "the banner keeps a jpeg fallback");
 check(!booking.includes("Loading mornings"), "the loading mornings text is gone");
-check(!booking.includes("tier.detail"), "the cards do not render the feet of glass size text");
 check(!booking.includes("20%"), "the storefront page source has no percent discount");
 check(!/discount/i.test(booking), "the storefront page source has no discount wording");
-const visitLineUses = booking.split("STOREFRONT_COPY.visitLine").length-1;
-check(visitLineUses >= 1 && visitLineUses <= 2, "the visit line is not repeated on every card");
+check(booking.includes("text-[28px] font-bold"), "the callout matches the headline size and is bold");
+const storefrontSurface = [
+  readFileSync(join(process.cwd(), "lib/storefrontCopy.ts"), "utf8"),
+  booking,
+  readFileSync(join(process.cwd(), "app/storefront/page.tsx"), "utf8"),
+].join("\n");
+check(!storefrontSurface.includes("3 exterior only"), "storefront files drop the old exterior split");
+check(!storefrontSurface.includes("inside and out"), "storefront files drop inside and out");
+check(!/200\s*meters?/i.test(storefrontSurface), "storefront files drop 200 meters");
+check(!/\b200m\b/i.test(storefrontSurface), "storefront files drop 200m");
+check(!/existing Preppy account/i.test(storefrontSurface), "storefront files drop existing account proximity");
+check(!storefrontSurface.includes("Trusted, careful glass and home care"), "storefront files drop the care line");
 
 const filled = {
   tierId: "medium" as const,
