@@ -136,6 +136,7 @@ export default async function HomePage({
   if (storefrontTarget) redirect(storefrontTarget);
   return (
     <>
+      <link rel="canonical" href={`${QUOTE_ORIGIN}/`} />
       <QuoteCrawl />
       <WidgetShell />
     </>
