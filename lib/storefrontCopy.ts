@@ -8,8 +8,11 @@ import type { UtmParams } from "./batchUtm";
 
 export const STOREFRONT_TITLE = "Storefront Glass Cleaning Plan | Preppy Services";
 
+export const STOREFRONT_PHOTO_NOTE =
+  "Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier.";
+
 export const STOREFRONT_DESCRIPTION =
-  "Monthly storefront glass cleaning in Miami. Compact single bay storefronts are $240 a month. Small single bay storefronts are $360 a month. Standard storefronts are $400 a month, and wide or corner storefronts are $600 a month. Each monthly price includes 4 weekly exterior visits and 1 interior visit per month. The first visit is always interior and exterior. After that, weekly exterior visits happen overnight on the schedule you prefer. Larger or unclear sizes are priced after a walk by.";
+  "Monthly storefront glass cleaning in Miami. A single entry or small boutique front is $240 a month. A standard single storefront is $360 a month. A wide storefront or double bay is $400 a month, and a corner storefront or multi bay frontage is $600 a month. Each monthly price includes 4 weekly exterior visits and 1 interior visit per month. The first visit is always interior and exterior. After that, weekly exterior visits happen overnight on the schedule you prefer. Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier. Larger or unclear sizes are priced after a walk by.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
@@ -23,35 +26,35 @@ export const STOREFRONT_TIERS = {
   tiny: {
     id: "tiny",
     name: "Tiny storefront",
-    detail: "Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage",
+    detail: "Single entry or small boutique front",
     priceLabel: "$240 a month",
     monthly: 240,
   },
   tinyfar: {
     id: "tinyfar",
     name: "Small storefront",
-    detail: "Small single bay storefront, up to about 22 ft of glass",
+    detail: "Standard single storefront",
     priceLabel: "$360 a month",
     monthly: 360,
   },
   medium: {
     id: "medium",
     name: "Medium storefront",
-    detail: "Standard storefront, about 22 to 45 ft of glass",
+    detail: "Wide storefront or double bay",
     priceLabel: "$400 a month",
     monthly: 400,
   },
   large: {
     id: "large",
     name: "Large storefront or flagship",
-    detail: "Wide or corner storefront, over 45 ft of glass",
+    detail: "Corner storefront or multi bay frontage",
     priceLabel: "$600 a month",
     monthly: 600,
   },
   walkby: {
     id: "walkby",
     name: "Not sure / larger, price after a walk by",
-    detail: "",
+    detail: STOREFRONT_PHOTO_NOTE,
     priceLabel: null,
     monthly: null,
   },
@@ -91,8 +94,9 @@ export const STOREFRONT_COPY = {
   brand: "Preppy Services",
   title: "Storefront glass",
   subtitle: "Monthly glass cleaning for your shop.",
-  headline: "Exterior storefront glass, one flat price",
+  headline: "Storefront Glass Maintenance Plan",
   callout: STOREFRONT_VISIT_MIX,
+  photoNote: STOREFRONT_PHOTO_NOTE,
   cardVisits: STOREFRONT_CARD_VISITS,
   walkbyCard: "Walk by quote",
   addDetails: "Add details",

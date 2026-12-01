@@ -381,14 +381,22 @@ export default function StorefrontBooking({
             </picture>
           </figure>
           <h1
-            className="mt-3 text-center text-[28px] font-medium leading-tight text-[#0D1B24]"
-            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 500 }}
+            data-storefront-headline
+            className="mt-3 text-center font-sans text-[32px] font-extrabold leading-[1.1] tracking-tight text-[#0D1B24] md:text-[40px]"
+            style={{
+              fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+              fontWeight: 800,
+            }}
           >
             {STOREFRONT_COPY.headline}
           </h1>
           <p
             data-storefront-callout
-            className="mt-2 text-center text-[28px] font-bold leading-tight text-[#0D1B24]"
+            className="mt-2 text-center font-sans text-[22px] font-bold leading-tight text-[#0D1B24]"
+            style={{
+              fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+              fontWeight: 700,
+            }}
           >
             {STOREFRONT_COPY.callout}
           </p>
@@ -432,6 +440,12 @@ export default function StorefrontBooking({
             })}
           </div>
         </fieldset>
+        <p
+          data-storefront-photo-note
+          className="mt-3 text-center text-base font-medium leading-snug text-[#243740]"
+        >
+          {STOREFRONT_COPY.photoNote}
+        </p>
 
         <form
           id="storefront-booking"

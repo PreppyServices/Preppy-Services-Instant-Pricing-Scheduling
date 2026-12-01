@@ -153,10 +153,19 @@ check(!/\b200m\b/i.test(blob), "storefront copy does not mention 200m");
 check(!/existing Preppy account/i.test(blob), "storefront copy does not mention an existing account");
 check(!/proximity/i.test(blob), "storefront copy does not mention proximity");
 check(blob.includes("Not sure / larger, price after a walk by"), "unclear sizes have a walk by option");
-check(blob.includes("under about 12 ft of glass"), "tiny size is on the page");
-check(blob.includes("up to about 22 ft of glass"), "small size is on the page");
-check(blob.includes("about 22 to 45 ft of glass"), "medium size is on the page");
-check(blob.includes("over 45 ft of glass"), "large size is on the page");
+check(blob.includes("Single entry or small boutique front"), "tiny size is a single entry or small boutique front");
+check(blob.includes("Standard single storefront"), "small size is a standard single storefront");
+check(blob.includes("Wide storefront or double bay"), "medium size is a wide storefront or double bay");
+check(blob.includes("Corner storefront or multi bay frontage"), "large size is a corner or multi bay frontage");
+check(
+  blob.includes("Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier."),
+  "unsure sizes can send a photo to confirm the tier"
+);
+check(!blob.includes("12 ft"), "visible storefront copy has no 12 ft measurement");
+check(!blob.includes("22 ft"), "visible storefront copy has no 22 ft measurement");
+check(!blob.includes("45 ft"), "visible storefront copy has no 45 ft measurement");
+check(!/ft of glass/i.test(blob), "visible storefront copy has no footage of glass");
+check(!/\b\d+\s*ft\b/i.test(blob), "visible storefront copy has no foot measurements");
 check(!blob.includes("20%"), "storefront copy has no percent discount");
 check(!blob.includes("$192"), "near tiny storefront is not shown at a discount");
 check(!blob.includes("$288"), "far tiny storefront is not shown at a discount");
@@ -236,7 +245,7 @@ const cardCopy = [
     storefrontReserveLabel(tier),
   ]),
 ].join("\n");
-check(STOREFRONT_COPY.headline === "Exterior storefront glass, one flat price", "banner headline");
+check(STOREFRONT_COPY.headline === "Storefront Glass Maintenance Plan", "banner headline");
 check(
   STOREFRONT_COPY.callout === "4 weekly exterior visits and 1 interior visit per month",
   "callout under the headline"
@@ -246,13 +255,26 @@ check(
   "card visit line"
 );
 check(
-  STOREFRONT_TIERS.tiny.detail ===
-    "Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage",
-  "tiny size is a compact frontage"
+  STOREFRONT_COPY.photoNote ===
+    "Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier.",
+  "photo confirmation note"
+);
+check(STOREFRONT_TIERS.walkby.detail === STOREFRONT_COPY.photoNote, "the walk by card carries the photo note");
+check(
+  STOREFRONT_TIERS.tiny.detail === "Single entry or small boutique front",
+  "tiny size is a single entry or small boutique front"
 );
 check(
-  STOREFRONT_TIERS.tinyfar.detail === "Small single bay storefront, up to about 22 ft of glass",
-  "small size is a single bay"
+  STOREFRONT_TIERS.tinyfar.detail === "Standard single storefront",
+  "small size is a standard single storefront"
+);
+check(
+  STOREFRONT_TIERS.medium.detail === "Wide storefront or double bay",
+  "medium size is a wide storefront or double bay"
+);
+check(
+  STOREFRONT_TIERS.large.detail === "Corner storefront or multi bay frontage",
+  "large size is a corner or multi bay frontage"
 );
 check(!("distance" in STOREFRONT_TIERS.tiny), "tiny tier has no proximity field");
 check(!("distance" in STOREFRONT_TIERS.tinyfar), "small tier has no proximity field");
@@ -272,7 +294,9 @@ check(booking.includes("data-storefront-callout"), "the callout is marked for th
 check(!booking.includes("tier.distance"), "the cards do not render a proximity label");
 check(!booking.includes("STOREFRONT_COPY.method"), "the page does not render the care line");
 check(!booking.includes("STOREFRONT_COPY.visitLine"), "the page does not render the old visit line");
-check(booking.includes("{tier.detail}"), "the cards render the glass size");
+check(booking.includes("{tier.detail}"), "the cards render the plain English size");
+check(booking.includes("{STOREFRONT_COPY.photoNote}"), "the page renders the photo note under the tiers");
+check(booking.includes("data-storefront-photo-note"), "the photo note sits under the tier cards");
 check(booking.includes("{STOREFRONT_COPY.firstVisitMix}"), "booking says the first visit is interior and exterior");
 check(booking.includes("{STOREFRONT_COPY.ongoingVisits}"), "booking says later exterior visits happen overnight");
 check(booking.includes("storefront-glass-1200.webp"), "the banner uses the storefront glass photo");
@@ -280,7 +304,25 @@ check(booking.includes("storefront-glass-1200.jpg"), "the banner keeps a jpeg fa
 check(!booking.includes("Loading mornings"), "the loading mornings text is gone");
 check(!booking.includes("20%"), "the storefront page source has no percent discount");
 check(!/discount/i.test(booking), "the storefront page source has no discount wording");
-check(booking.includes("text-[28px] font-bold"), "the callout matches the headline size and is bold");
+const headline = booking.slice(booking.indexOf("<h1"), booking.indexOf("</h1>"));
+check(headline.includes("{STOREFRONT_COPY.headline}"), "the headline element renders the banner");
+check(headline.includes("text-[32px]"), "the headline is large on mobile");
+check(headline.includes("md:text-[40px]"), "the headline is larger on desktop");
+check(headline.includes("font-extrabold"), "the headline is extra bold");
+check(headline.includes("font-sans"), "the headline uses a sans serif face");
+check(headline.includes("leading-[1.1]"), "the headline uses a tight line height");
+check(headline.includes("fontWeight: 800"), "the headline weight is 800");
+check(!headline.includes("Cormorant"), "the headline is not a serif display face");
+check(!headline.includes("Georgia"), "the headline does not fall back to a serif");
+check(!headline.includes("font-medium"), "the headline is not a regular weight");
+check(!headline.includes("text-[28px]"), "the headline is not the old small size");
+const calloutStart = booking.indexOf("data-storefront-callout");
+const callout = booking.slice(calloutStart, booking.indexOf("</p>", calloutStart));
+check(callout.includes("text-[22px]"), "the visit line is slightly smaller than the headline");
+check(callout.includes("font-bold"), "the visit line is bold");
+check(callout.includes("fontWeight: 700"), "the visit line weight is 700");
+check(!callout.includes("md:text-[40px]"), "the visit line stays under the headline");
+check(!callout.includes("font-extrabold"), "the visit line does not outrank the headline");
 const storefrontSurface = [
   readFileSync(join(process.cwd(), "lib/storefrontCopy.ts"), "utf8"),
   booking,
@@ -292,6 +334,11 @@ check(!/200\s*meters?/i.test(storefrontSurface), "storefront files drop 200 mete
 check(!/\b200m\b/i.test(storefrontSurface), "storefront files drop 200m");
 check(!/existing Preppy account/i.test(storefrontSurface), "storefront files drop existing account proximity");
 check(!storefrontSurface.includes("Trusted, careful glass and home care"), "storefront files drop the care line");
+check(!storefrontSurface.includes("12 ft"), "storefront files have no 12 ft measurement");
+check(!storefrontSurface.includes("22 ft"), "storefront files have no 22 ft measurement");
+check(!storefrontSurface.includes("45 ft"), "storefront files have no 45 ft measurement");
+check(!/ft of glass/i.test(storefrontSurface), "storefront files have no footage of glass");
+check(!/\b\d+\s*ft\b/i.test(storefrontSurface), "storefront files have no foot measurements");
 
 const filled = {
   tierId: "medium" as const,
