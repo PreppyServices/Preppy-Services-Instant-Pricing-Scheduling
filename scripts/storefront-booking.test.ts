@@ -52,7 +52,7 @@ const tiny = STOREFRONT_TIER_LIST[0];
 check(tiny.id === "tiny" && tiny.monthly === 240, "tiny tier is $240");
 const params = booked("tiny");
 const summary =
-  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, Compact single bay storefront, under about 12 ft of glass, or a compact boutique frontage. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
+  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, Single entry or small boutique front. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
 const tinyPlan = `Tiny storefront, $240 a month, ${STOREFRONT_VISIT_MIX}`;
 const tinyService = "Panther Coffee · Tiny storefront $240 · Flag to Geoffrey for Jobber";
 
@@ -181,7 +181,7 @@ check(
 );
 check(
   (far.get("notes") || "").includes(
-    "Size: Small storefront, Small single bay storefront, up to about 22 ft of glass. Price: $360 a month."
+    "Size: Small storefront, Standard single storefront. Price: $360 a month."
   ),
   "small notes carry the glass size and $360"
 );
