@@ -221,6 +221,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "trust.coverage.sub": "",
     "trust.sameWeek": "Same Week",
     "trust.sameWeek.sub": "Booking",
+    "trust.strip.insured": "$2M Umbrella, General Liability & Workers' Comp Insured",
+    "trust.strip.years": "24 Years Serving Miami Luxury Buildings & Local Museums",
+    "trust.strip.coi": "Building COIs Ready",
     "footer.region": "Miami · Miami Beach",
     "support.title": "Email us a photo.",
     "support.sub": "For penthouses, custom layouts, or buildings that need a quick quote review. Send photos for a faster quote.",
@@ -333,6 +336,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "trust.coverage.sub": "",
     "trust.sameWeek": "Misma Semana",
     "trust.sameWeek.sub": "Reserva",
+    "trust.strip.insured": "Cobertura de $2M Umbrella, Responsabilidad Civil y Compensación Laboral",
+    "trust.strip.years": "24 Años Sirviendo Edificios de Lujo y Museos Locales en Miami",
+    "trust.strip.coi": "COIs Listos para Su Edificio",
     "footer.region": "Miami · Miami Beach",
     "support.title": "Envíenos una foto por correo.",
     "support.sub": "Para penthouses, diseños a medida o edificios que necesitan una revisión rápida de cotización. Envíe fotos para una cotización más rápida.",
@@ -445,6 +451,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "trust.coverage.sub": "",
     "trust.sameWeek": "Même Semaine",
     "trust.sameWeek.sub": "Réservation",
+    "trust.strip.insured": "$2M Umbrella, responsabilité civile et accidents du travail assurés",
+    "trust.strip.years": "24 ans au service des immeubles de luxe et des musées locaux de Miami",
+    "trust.strip.coi": "COIs prêts pour votre immeuble",
     "footer.region": "Miami · Miami Beach",
     "support.title": "Envoyez une photo par courriel.",
     "support.sub": "Pour les penthouses, agencements sur mesure ou bâtiments nécessitant une révision rapide de devis. Envoyez des photos pour un devis plus rapide.",
@@ -475,6 +484,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     "sched.close": "Fermer",
   },
 };
+
+const TRUST_STRIP_KEYS = ["trust.strip.insured", "trust.strip.years", "trust.strip.coi"] as const;
 
 function translate(key: string, lang: Lang, vars?: Record<string, string | number>): string {
   const tmpl = I18N[lang]?.[key] ?? I18N.en[key] ?? key;
@@ -2022,6 +2033,37 @@ export default function PreppyLuxuryWidget() {
         <div className="pt-5 text-center text-[11px] uppercase tracking-[0.28em] text-[#9BA6AF]">
           {t("footer.region")}
         </div>
+      </div>
+
+      <div className="relative mx-auto mt-7 w-full max-w-[28rem] min-[900px]:max-w-[860px]">
+        <ul
+          data-trust-strip
+          className="flex w-full flex-col items-center min-[900px]:flex-row min-[900px]:items-stretch"
+        >
+          {TRUST_STRIP_KEYS.map((key, index) => (
+            <li
+              key={key}
+              className={`flex w-full min-w-0 flex-col items-center justify-center min-[900px]:flex-1 min-[900px]:px-5 ${
+                index > 0 ? "min-[900px]:border-l min-[900px]:border-[#E7DED3]" : ""
+              }`}
+            >
+              {index > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="py-2.5 text-[13px] leading-none text-[#C5A572] min-[900px]:hidden"
+                >
+                  ·
+                </span>
+              ) : null}
+              <span
+                data-trust-item
+                className="block w-full max-w-full text-balance px-1 text-center text-[13px] font-medium leading-relaxed text-[#5E6C75]"
+              >
+                {t(key)}
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {showSupport && (
