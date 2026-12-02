@@ -204,6 +204,8 @@ check(
       "https://www.facebook.com/profile.php?id=61580467193527",
       "https://www.instagram.com/preppyservices/",
       "https://www.tiktok.com/@preppyservices",
+      "https://www.hotfrog.com/company/AaIuZrgmc3yrfpvJg7Vj4A/preppy-services/miami/glass-windows",
+      "https://www.alignable.com/miami-fl/preppy-services",
     ].join("|"),
   "sameAs must keep the live profile list"
 );
@@ -284,6 +286,13 @@ check(
   "/llms.txt missing hours"
 );
 check(llmsBody.includes("https://www.tiktok.com/@preppyservices"), "/llms.txt missing TikTok");
+check(
+  llmsBody.includes(
+    "https://www.hotfrog.com/company/AaIuZrgmc3yrfpvJg7Vj4A/preppy-services/miami/glass-windows"
+  ),
+  "/llms.txt missing Hotfrog"
+);
+check(llmsBody.includes("https://www.alignable.com/miami-fl/preppy-services"), "/llms.txt missing Alignable");
 check(llmsBody.includes("https://www.instagram.com/preppyservices/"), "/llms.txt missing Instagram");
 check(llmsBody.includes("https://www.yelp.com/biz/preppy-services-miami"), "/llms.txt missing Yelp");
 check(

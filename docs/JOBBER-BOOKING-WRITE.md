@@ -46,7 +46,7 @@ Only a confirmed booking (`status` ok) is written. An error or a timeout does no
 
 If the flag is missing, set to anything other than the string true, or any credential below is missing or blank, the route does not call Jobber for this write. Booking then behaves as it does today.
 
-If Jobber returns an error, the resident still gets the confirmation response already in use (HTTP 202). The log line is `bookingId`, `building`, and `jobberWrite` set to failed. The log line does not include the name, phone, email, unit, notes, or price.
+If this write returns an error, the resident still gets the sync response already in use. With sync disabled that response is HTTP 202. A failed Jobber sync, when sync is enabled, is HTTP 502 and is not reported as synced. The write log line is `bookingId`, `building`, and `jobberWrite` set to failed. The log line does not include the name, phone, email, unit, notes, or price.
 
 ## Env vars
 

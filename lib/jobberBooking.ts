@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { relayToGaby, scheduleRelay, type GabyRelayEnv } from "./gabyRelay";
 import {
   attemptConfirmedJobberWrite,
@@ -24,6 +26,11 @@ const TOKEN_URL = "https://api.getjobber.com/api/oauth/token";
 const GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
 const DEFAULT_API_VERSION = "2025-04-16";
 const TITLE_MAX = 255;
+const MAX_SYNC_ATTEMPTS = 3;
+const ATTEMPT_TIMEOUT_MS = 4000;
+const SYNC_BUDGET_MS = 12000;
+const FALLBACK_TIMEOUT_MS = 3000;
+const SYNC_BACKOFF_MS = [200, 400] as const;
 
 const CLOSED_REQUEST_STATUSES = new Set(["archived", "completed", "converted"]);
 
@@ -38,6 +45,7 @@ export type JobberEnv = GabyRelayEnv & {
   JOBBER_REFRESH_TOKEN?: string;
   JOBBER_API_VERSION?: string;
   BOOKING_ALERT_WEBHOOK_URL?: string;
+  BOOKING_FALLBACK_WEBHOOK_URL?: string;
   VERCEL_URL?: string;
   VERCEL_BRANCH_URL?: string;
 };
@@ -48,9 +56,13 @@ export type JobberDeps = {
   log?: (line: string) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
   writeClient?: JobberBookingWriteClient;
+  sleep?: (ms: number) => Promise<void>;
+  attemptTimeoutMs?: number;
+  syncBudgetMs?: number;
 };
 
 type ParsedBooking = {
+  bookingRef: string;
   bookingId: string | null;
   status: BookingStatus;
   start: string;
@@ -82,8 +94,47 @@ type RequestNode = {
   requestStatus?: string | null;
 };
 
-function json(status: number, body: { synced: boolean; reason?: string }): Response {
+type SyncBody = {
+  ok: boolean;
+  synced: boolean;
+  reason?: string;
+  error?: string;
+  bookingRef?: string;
+  attempts?: number;
+  queuedFallback?: boolean;
+  upstreamStatus?: number | null;
+};
+
+type SyncMeta = {
+  attempts: number;
+  upstreamStatus: number | null;
+  error: string;
+  deadline: number;
+};
+
+type PushResult = {
+  ok: boolean;
+  reason: string;
+  attempts: number;
+  upstreamStatus: number | null;
+  error: string;
+};
+
+type ReadResult = { kind: "ok"; booking: ParsedBooking } | { kind: "rejected"; error: "body" | "contact" };
+
+function json(status: number, body: SyncBody): Response {
   return Response.json(body, { status });
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+export function syncBackoffMs(retryIndex: number): number {
+  const delay = SYNC_BACKOFF_MS[retryIndex];
+  return typeof delay === "number" ? delay : SYNC_BACKOFF_MS[SYNC_BACKOFF_MS.length - 1];
 }
 
 function trimText(value: unknown, max = 500): string {
@@ -94,6 +145,54 @@ function trimText(value: unknown, max = 500): string {
 
 function isBookingStatus(value: string): value is BookingStatus {
   return value === "ok" || value === "error" || value === "timeout";
+}
+
+function sanitizeRef(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+}
+
+function refDigits(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+export function resolveBookingRef(
+  input: {
+    bookingRef?: unknown;
+    bookingId?: string | null;
+    building: string;
+    unit: string;
+    line: string;
+    services: string;
+    slot: string;
+    start: string;
+    priceShown: string;
+    intro: boolean;
+    name: string;
+    email: string;
+    phone: string;
+  },
+  headerRef = ""
+): string {
+  const fromBody = sanitizeRef(trimText(input.bookingRef, 80));
+  if (fromBody) return fromBody;
+  const fromHeader = sanitizeRef(trimText(headerRef, 80));
+  if (fromHeader) return fromHeader;
+  const fromId = sanitizeRef(input.bookingId || "");
+  if (fromId) return fromId;
+  const canonical = [
+    input.name,
+    input.building,
+    input.unit,
+    input.line,
+    input.services,
+    input.slot,
+    input.start,
+    input.priceShown,
+    input.intro ? "1" : "0",
+    input.email.toLowerCase(),
+    refDigits(input.phone),
+  ].join("\n");
+  return `bk_${createHash("sha256").update(canonical).digest("hex").slice(0, 16)}`;
 }
 
 function httpsOriginFromHost(value: string | undefined): string | null {
@@ -147,7 +246,7 @@ function syncConfigured(env: JobberEnv): boolean {
 }
 
 function parseBooking(data: unknown): ParsedBooking | null {
-  if (!data || typeof data !== "object") return null;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const raw = data as Record<string, unknown>;
   const name = trimText(raw.name, 120);
   const email = trimText(raw.email, 160);
@@ -165,6 +264,7 @@ function parseBooking(data: unknown): ParsedBooking | null {
     }
   }
   return {
+    bookingRef: "",
     bookingId,
     status,
     start: trimText(raw.start, 80),
@@ -181,6 +281,17 @@ function parseBooking(data: unknown): ParsedBooking | null {
     services: trimText(raw.services, 200),
     accessNotes: trimText(raw.accessNotes, 1000),
     utm,
+  };
+}
+
+function readBooking(data: unknown, headerRef: string): ReadResult {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { kind: "rejected", error: "body" };
+  const booking = parseBooking(data);
+  if (!booking) return { kind: "rejected", error: "contact" };
+  const raw = data as Record<string, unknown>;
+  return {
+    kind: "ok",
+    booking: { ...booking, bookingRef: resolveBookingRef({ ...booking, bookingRef: raw.bookingRef }, headerRef) },
   };
 }
 
@@ -223,19 +334,82 @@ async function writeConfirmedBooking(
 
 function logSync(
   log: (line: string) => void,
-  booking: Pick<ParsedBooking, "bookingId" | "building" | "status">,
+  booking: Pick<ParsedBooking, "bookingId" | "bookingRef" | "building" | "status">,
   jobber: JobberResult,
   reason: string
 ) {
   log(
     JSON.stringify({
       bookingId: booking.bookingId,
+      bookingRef: booking.bookingRef,
       building: booking.building,
       status: booking.status,
       jobber,
       reason,
     })
   );
+}
+
+function serviceSummary(booking: Pick<ParsedBooking, "services" | "line">): string {
+  return booking.services || booking.line;
+}
+
+function failureSummary(booking: ParsedBooking, result: PushResult) {
+  return {
+    level: "error" as const,
+    event: "booking_jobber_sync_failed" as const,
+    bookingRef: booking.bookingRef,
+    attempts: result.attempts,
+    upstreamStatus: result.upstreamStatus,
+    error: result.error,
+    building: booking.building,
+    unit: booking.unit,
+    service: serviceSummary(booking),
+    slot: booking.slot,
+    price: booking.priceShown,
+  };
+}
+
+function fallbackUrls(env: JobberEnv): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const value of [env.BOOKING_FALLBACK_WEBHOOK_URL, env.BOOKING_ALERT_WEBHOOK_URL]) {
+    const url = value?.trim() || "";
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    urls.push(url);
+  }
+  return urls;
+}
+
+async function notifySyncFailure(
+  fetchImpl: typeof fetch,
+  env: JobberEnv,
+  booking: ParsedBooking,
+  result: PushResult
+): Promise<boolean> {
+  const urls = fallbackUrls(env);
+  if (urls.length === 0) return false;
+  const body = JSON.stringify({
+    ...failureSummary(booking, result),
+    bookingId: booking.bookingId,
+    status: booking.status,
+  });
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        await fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+          signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
+        });
+      } catch {
+        // A missed alert must not hide the sync failure.
+      }
+    })
+  );
+  return true;
 }
 
 async function relayConfirmedIntake(deps: JobberDeps, booking: ParsedBooking): Promise<void> {
@@ -292,9 +466,15 @@ function titlePrefix(status: BookingStatus): string {
   }
 }
 
-export function buildJobberTitle(booking: Pick<ParsedBooking, "bookingId" | "building" | "line" | "slot" | "status">): string {
+export function buildJobberTitle(
+  booking: Pick<ParsedBooking, "bookingRef" | "bookingId" | "building" | "line" | "slot" | "status">
+): string {
   const base = `Widget booking ${booking.bookingId || "NO-ID"} · ${booking.building} · line ${booking.line} · ${booking.slot}`;
-  return `${titlePrefix(booking.status)}${base}`.slice(0, TITLE_MAX);
+  const titled = `${titlePrefix(booking.status)}${base}`;
+  if (booking.bookingRef && !titled.includes(booking.bookingRef)) {
+    return `${titled} · ${booking.bookingRef}`.slice(0, TITLE_MAX);
+  }
+  return titled.slice(0, TITLE_MAX);
 }
 
 function noteMessage(booking: ParsedBooking): string {
@@ -302,6 +482,7 @@ function noteMessage(booking: ParsedBooking): string {
     .map(([key, value]) => `${key} ${value}`)
     .join(" · ");
   return [
+    `Ref: ${booking.bookingRef}`,
     `Unit: ${booking.unit}`,
     `Price shown: ${booking.priceShown}`,
     `Intro: ${booking.intro ? "yes" : "no"}`,
@@ -350,7 +531,6 @@ async function refreshAccessToken(fetchImpl: typeof fetch, env: JobberEnv): Prom
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-    signal: AbortSignal.timeout(12000),
   });
   const jsonBody = await readJson(res);
   const access = jsonBody && typeof jsonBody.access_token === "string" ? jsonBody.access_token : "";
@@ -373,7 +553,6 @@ async function graphql(
       "X-JOBBER-GRAPHQL-VERSION": version,
     },
     body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(12000),
   });
   const jsonBody = await readJson(res);
   if (!res.ok || !jsonBody || !jsonBody.data || typeof jsonBody.data !== "object") return null;
@@ -583,8 +762,8 @@ async function pushToJobber(
     clientId = created;
   }
 
-  if (booking.bookingId) {
-    const duplicate = await hasOpenDuplicate(fetchImpl, token, version, clientId, booking.bookingId);
+  if (booking.bookingRef) {
+    const duplicate = await hasOpenDuplicate(fetchImpl, token, version, clientId, booking.bookingRef);
     if (duplicate === null) return { ok: false, reason: "search" };
     if (duplicate) return { ok: true, reason: "duplicate" };
   }
@@ -594,28 +773,152 @@ async function pushToJobber(
   return { ok: true, reason: "synced" };
 }
 
+function transientStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+function transientErrorCode(err: unknown): "timeout" | "network" {
+  if (err instanceof Error) {
+    if (err.name === "TimeoutError" || err.name === "AbortError" || err.message === "timeout") return "timeout";
+  }
+  return "network";
+}
+
+async function fetchUpstream(
+  fetchImpl: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  meta: SyncMeta,
+  sleepImpl: (ms: number) => Promise<void>,
+  attemptTimeoutMs: number
+): Promise<Response> {
+  let lastError = "failed";
+  for (let attempt = 1; attempt <= MAX_SYNC_ATTEMPTS; attempt += 1) {
+    const remaining = meta.deadline - Date.now();
+    if (remaining < 250) {
+      meta.error = "timeout";
+      meta.upstreamStatus = null;
+      break;
+    }
+    meta.attempts = Math.max(meta.attempts, attempt);
+    if (attempt > 1) await sleepImpl(syncBackoffMs(attempt - 2));
+    const timeoutMs = Math.min(attemptTimeoutMs, Math.max(250, meta.deadline - Date.now()));
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const error = new Error("timeout");
+      error.name = "TimeoutError";
+      controller.abort(error);
+    }, timeoutMs);
+    try {
+      const res = await fetchImpl(input, {
+        ...init,
+        signal: controller.signal,
+      });
+      if (transientStatus(res.status)) {
+        meta.upstreamStatus = res.status;
+        lastError = `upstream_${res.status}`;
+        meta.error = lastError;
+        await res.arrayBuffer().catch(() => undefined);
+        continue;
+      }
+      meta.upstreamStatus = res.status >= 400 ? res.status : meta.upstreamStatus;
+      if (res.ok) meta.error = "";
+      return res;
+    } catch (err) {
+      lastError = transientErrorCode(err);
+      meta.upstreamStatus = null;
+      meta.error = lastError;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  meta.error = meta.error || lastError;
+  throw new Error(meta.error);
+}
+
+function retryingFetch(
+  fetchImpl: typeof fetch,
+  meta: SyncMeta,
+  sleepImpl: (ms: number) => Promise<void>,
+  attemptTimeoutMs: number
+): typeof fetch {
+  return (input, init) => fetchUpstream(fetchImpl, input, init, meta, sleepImpl, attemptTimeoutMs);
+}
+
+function pushFailure(reason: string, meta: SyncMeta, upstreamStatus: number | null): PushResult {
+  const status = upstreamStatus != null && upstreamStatus >= 400 ? upstreamStatus : null;
+  return {
+    ok: false,
+    reason,
+    attempts: Math.max(meta.attempts, 1),
+    upstreamStatus: status,
+    error: reason,
+  };
+}
+
+async function pushToJobberWithRetry(
+  fetchImpl: typeof fetch,
+  env: JobberEnv,
+  booking: ParsedBooking,
+  meta: SyncMeta,
+  sleepImpl: (ms: number) => Promise<void>,
+  attemptTimeoutMs: number
+): Promise<PushResult> {
+  const upstream = retryingFetch(fetchImpl, meta, sleepImpl, attemptTimeoutMs);
+  try {
+    const result = await pushToJobber(upstream, env, booking);
+    if (result.ok) {
+      return {
+        ok: true,
+        reason: result.reason,
+        attempts: Math.max(meta.attempts, 1),
+        upstreamStatus: null,
+        error: "",
+      };
+    }
+    const status = meta.upstreamStatus != null && meta.upstreamStatus >= 400 ? meta.upstreamStatus : null;
+    return pushFailure(result.reason, meta, status);
+  } catch {
+    return pushFailure(meta.error || "failed", meta, meta.upstreamStatus);
+  }
+}
+
 export async function handleJobberBooking(request: Request, deps: JobberDeps): Promise<Response> {
   const log = deps.log ?? (() => {});
+  const sleepImpl = deps.sleep ?? defaultSleep;
+  const attemptTimeoutMs = deps.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
+  const syncBudgetMs = deps.syncBudgetMs ?? SYNC_BUDGET_MS;
+  let booking: ParsedBooking | null = null;
   try {
     if (!isAllowedBookingOrigin(request.headers.get("origin"), deps.env)) {
-      return json(403, { synced: false, reason: "origin" });
+      return json(403, { ok: false, synced: false, reason: "origin", error: "origin" });
     }
     const declared = Number(request.headers.get("content-length") || "0");
     if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-      return json(413, { synced: false, reason: "body" });
+      return json(413, { ok: false, synced: false, reason: "body", error: "body" });
     }
     const raw = await request.text();
     if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
-      return json(413, { synced: false, reason: "body" });
+      return json(413, { ok: false, synced: false, reason: "body", error: "body" });
     }
     let data: unknown;
     try {
       data = raw ? JSON.parse(raw) : null;
     } catch {
-      return json(400, { synced: false, reason: "body" });
+      return json(400, { ok: false, synced: false, reason: "body", error: "body" });
     }
-    const booking = parseBooking(data);
-    if (!booking) return json(400, { synced: false, reason: "contact" });
+    const read = readBooking(data, request.headers.get("idempotency-key") || "");
+    switch (read.kind) {
+      case "ok":
+        booking = read.booking;
+        break;
+      case "rejected":
+        return json(400, { ok: false, synced: false, reason: read.error, error: read.error });
+      default: {
+        const neverRead: never = read;
+        return json(400, { ok: false, synced: false, reason: "body", error: neverRead });
+      }
+    }
 
     await writeConfirmedBooking(deps, booking, log);
 
@@ -623,22 +926,69 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
       logSync(log, booking, "disabled", "disabled");
       await postAlert(deps.fetch, deps.env.BOOKING_ALERT_WEBHOOK_URL, booking, "disabled");
       await relayConfirmedIntake(deps, booking);
-      return json(202, { synced: false, reason: "disabled" });
+      return json(202, {
+        ok: false,
+        synced: false,
+        reason: "disabled",
+        bookingRef: booking.bookingRef,
+        attempts: 0,
+        queuedFallback: false,
+      });
     }
 
-    let result: { ok: boolean; reason: string };
-    try {
-      result = await pushToJobber(deps.fetch, deps.env, booking);
-    } catch {
-      result = { ok: false, reason: "failed" };
+    const meta: SyncMeta = {
+      attempts: 0,
+      upstreamStatus: null,
+      error: "",
+      deadline: Date.now() + syncBudgetMs,
+    };
+    const result = await pushToJobberWithRetry(deps.fetch, deps.env, booking, meta, sleepImpl, attemptTimeoutMs);
+    if (result.ok) {
+      logSync(log, booking, "synced", result.reason);
+      await postAlert(deps.fetch, deps.env.BOOKING_ALERT_WEBHOOK_URL, booking, "synced");
+      await relayConfirmedIntake(deps, booking);
+      return json(200, {
+        ok: true,
+        synced: true,
+        reason: result.reason,
+        bookingRef: booking.bookingRef,
+        attempts: result.attempts,
+      });
     }
-    const jobber: JobberResult = result.ok ? "synced" : "failed";
-    logSync(log, booking, jobber, result.reason);
-    await postAlert(deps.fetch, deps.env.BOOKING_ALERT_WEBHOOK_URL, booking, jobber);
+    log(JSON.stringify(failureSummary(booking, result)));
+    const queuedFallback = await notifySyncFailure(deps.fetch, deps.env, booking, result);
     await relayConfirmedIntake(deps, booking);
-    if (result.ok) return json(202, { synced: true, reason: result.reason });
-    return json(202, { synced: false, reason: result.reason });
+    return json(502, {
+      ok: false,
+      synced: false,
+      reason: result.reason,
+      error: result.error,
+      bookingRef: booking.bookingRef,
+      attempts: result.attempts,
+      queuedFallback,
+      upstreamStatus: result.upstreamStatus,
+    });
   } catch {
-    return json(202, { synced: false, reason: "failed" });
+    if (booking) {
+      const result = pushFailure("failed", { attempts: 0, upstreamStatus: null, error: "failed", deadline: 0 }, null);
+      log(JSON.stringify(failureSummary(booking, result)));
+      let queuedFallback = false;
+      try {
+        queuedFallback = await notifySyncFailure(deps.fetch, deps.env, booking, result);
+      } catch {
+        queuedFallback = false;
+      }
+      return json(502, {
+        ok: false,
+        synced: false,
+        reason: "failed",
+        error: "failed",
+        bookingRef: booking.bookingRef,
+        attempts: result.attempts,
+        queuedFallback,
+        upstreamStatus: null,
+      });
+    }
+    return json(502, { ok: false, synced: false, reason: "failed", error: "failed", queuedFallback: false });
   }
 }
