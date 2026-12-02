@@ -17,8 +17,8 @@ type BuildingAccessCardProps = {
 
 export default function BuildingAccessCard({ lang, visit, email }: BuildingAccessCardProps) {
   const copy = BUILDING_ACCESS_COPY[lang];
-  const message = buildingAccessMessage(visit);
-  const mailto = buildingAccessMailto(email, visit);
+  const message = buildingAccessMessage(visit, lang);
+  const mailto = buildingAccessMailto(email, visit, lang);
   const messageRef = React.useRef<HTMLParagraphElement>(null);
   const [copied, setCopied] = React.useState(false);
 

@@ -89,6 +89,11 @@ check(
   home === "/storefront?biz=Panther+Coffee&addr=2390+NW+2nd+Ave&utm_source=bid",
   "home storefront links keep the other parameters"
 );
+check(
+  storefrontHomeRedirect(new URLSearchParams("type=storefront&lang=es&biz=Panther")) ===
+    "/storefront?lang=es&biz=Panther",
+  "the storefront redirect keeps lang"
+);
 check(storefrontHomeRedirect(new URLSearchParams("type=cafe&biz=A")) === null, "a business type on the home page stays home");
 check(storefrontHomeRedirect(new URLSearchParams("")) === null, "a bare home page stays home");
 
@@ -294,7 +299,7 @@ check(booking.includes("data-storefront-callout"), "the callout is marked for th
 check(!booking.includes("tier.distance"), "the cards do not render a proximity label");
 check(!booking.includes("STOREFRONT_COPY.method"), "the page does not render the care line");
 check(!booking.includes("STOREFRONT_COPY.visitLine"), "the page does not render the old visit line");
-check(booking.includes("{tier.detail}"), "the cards render the plain English size");
+check(booking.includes("storefrontTierDetail(tier, lang)"), "the cards render the size in the active language");
 check(booking.includes("{STOREFRONT_COPY.photoNote}"), "the page renders the photo note under the tiers");
 check(booking.includes("data-storefront-photo-note"), "the photo note sits under the tier cards");
 check(booking.includes("{STOREFRONT_COPY.firstVisitMix}"), "booking says the first visit is interior and exterior");

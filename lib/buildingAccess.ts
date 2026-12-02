@@ -2,11 +2,28 @@
 // resident sends to management or the front desk. Phone hyphens in
 // 305-414-0305 are the digit format. Other dashes are not used.
 
+import { displayScheduleLabel } from "./scheduleLabel";
+
 export { buildingAccessEmail } from "../data/buildingAccess";
 
 export const PREPPY_ACCESS_PHONE = "305-414-0305";
 
 export const BOOKING_CHANGES_LINE = `For changes, call ${PREPPY_ACCESS_PHONE}.`;
+
+export function bookingChangesLine(lang: BuildingAccessLang): string {
+  switch (lang) {
+    case "en":
+      return BOOKING_CHANGES_LINE;
+    case "es":
+      return `Para cambios, llame al ${PREPPY_ACCESS_PHONE}.`;
+    case "fr":
+      return `Pour tout changement, appelez le ${PREPPY_ACCESS_PHONE}.`;
+    default: {
+      const unexpected: never = lang;
+      return unexpected;
+    }
+  }
+}
 
 export type BookedServiceKind = "glass" | "custom";
 
@@ -84,8 +101,9 @@ export const BUILDING_ACCESS_COPY: Record<BuildingAccessLang, BuildingAccessChro
     notify: "Avisaré a mi edificio antes de la visita.",
     title: "Acceso al edificio, hágalo ahora",
     body: "Escriba a la administración del edificio o a la recepción antes de la visita para autorizar a Preppy Services y al técnico Joe Lanigan en la fecha y la hora reservadas.",
-    arrival: BUILDING_ACCESS_ARRIVAL,
-    clearance: BUILDING_ACCESS_CLEARANCE,
+    arrival: "Las llegadas son a las 9 AM o más tarde.",
+    clearance:
+      "Enviamos la identificación de Joe cuando su edificio la pide. Autorizarlo con tiempo le permite ir directo al área de recibo y al elevador de servicio.",
     emailBuilding: "Enviar correo a mi edificio",
     copyMessage: "Copiar mensaje",
     copied: "Copiado",
@@ -124,30 +142,61 @@ export function splitVisitLabel(label: string): { date: string; time: string } {
 }
 
 /** The note the resident sends. Resident name is omitted when it is blank. */
-export function buildingAccessMessage(visit: BuildingAccessVisit): string {
+export function buildingAccessMessage(
+  visit: BuildingAccessVisit,
+  lang: BuildingAccessLang = "en"
+): string {
   const building = visitField(visit.building);
   const unit = visitField(visit.unit);
   const date = visitField(visit.date);
   const time = visitField(visit.time);
   const residentName = visitField(visit.residentName);
-  const thanks = residentName ? `Thank you, ${residentName}` : "Thank you.";
-  return `Hello, I have Preppy Services scheduled at ${building}, unit ${unit}, on ${date} with arrival at ${time}. The technician is Joe Lanigan. Please clear him for access to receiving and the service elevator. You can reach Preppy Services at ${PREPPY_ACCESS_PHONE}. ${thanks}`;
+  switch (lang) {
+    case "es": {
+      const when = displayScheduleLabel(date, "es");
+      const thanks = residentName ? `Gracias, ${residentName}` : "Gracias.";
+      return `Hola, tengo a Preppy Services programado en ${building}, unidad ${unit}, el ${when}, con llegada a las ${time}. El técnico es Joe Lanigan. Por favor autorícelo para el área de recibo y el elevador de servicio. Puede comunicarse con Preppy Services al ${PREPPY_ACCESS_PHONE}. ${thanks}`;
+    }
+    case "en":
+    case "fr": {
+      const thanks = residentName ? `Thank you, ${residentName}` : "Thank you.";
+      return `Hello, I have Preppy Services scheduled at ${building}, unit ${unit}, on ${date} with arrival at ${time}. The technician is Joe Lanigan. Please clear him for access to receiving and the service elevator. You can reach Preppy Services at ${PREPPY_ACCESS_PHONE}. ${thanks}`;
+    }
+    default: {
+      const unexpected: never = lang;
+      return unexpected;
+    }
+  }
 }
 
-export function buildingAccessSubject(visit: Pick<BuildingAccessVisit, "unit" | "date">): string {
+export function buildingAccessSubject(
+  visit: Pick<BuildingAccessVisit, "unit" | "date">,
+  lang: BuildingAccessLang = "en"
+): string {
   const unit = visitField(visit.unit);
   const date = visitField(visit.date);
-  return `Vendor access: Preppy Services, Unit ${unit}, ${date}`;
+  switch (lang) {
+    case "es":
+      return `Acceso de proveedor: Preppy Services, unidad ${unit}, ${displayScheduleLabel(date, "es")}`;
+    case "en":
+    case "fr":
+      return `Vendor access: Preppy Services, Unit ${unit}, ${date}`;
+    default: {
+      const unexpected: never = lang;
+      return unexpected;
+    }
+  }
 }
 
 export function buildingAccessMailto(
   email: string | null | undefined,
-  visit: BuildingAccessVisit
+  visit: BuildingAccessVisit,
+  lang: BuildingAccessLang = "en"
 ): string | null {
   const to = visitField(email ?? "");
   if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return null;
-  const subject = encodeURIComponent(buildingAccessSubject(visit));
-  const body = encodeURIComponent(buildingAccessMessage(visit));
+  const subject = encodeURIComponent(buildingAccessSubject(visit, lang));
+  const body = encodeURIComponent(buildingAccessMessage(visit, lang));
   return `mailto:${to}?subject=${subject}&body=${body}`;
 }
 
@@ -175,6 +224,18 @@ export function buildingAccessCustomerLines(): string[] {
   });
   lines.push(sample);
   lines.push(
+    buildingAccessMessage(
+      {
+        building: "Gran Paraiso",
+        unit: "3204",
+        date: "Wed Dec 2",
+        time: "8:00 AM",
+        residentName: "Alex",
+      },
+      "es"
+    ),
+    bookingChangesLine("es"),
+    bookingChangesLine("fr"),
     BOOKING_CHANGES_LINE,
     bookingReceiptTemplate(),
     buildingAccessSubject({ unit: "3204", date: "Wed Dec 2" }),

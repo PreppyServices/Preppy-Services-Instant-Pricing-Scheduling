@@ -1,0 +1,137 @@
+import { displayScheduleLabel } from "../lib/scheduleLabel.ts";
+import {
+  langFromAcceptLanguage,
+  parsePublicLang,
+  quoteHomeRedirect,
+  resolveRequestLang,
+} from "../lib/publicLang.ts";
+import {
+  STOREFRONT_COPY,
+  STOREFRONT_COPY_ES,
+  STOREFRONT_TIERS,
+  storefrontCardName,
+  storefrontCardPriceLabel,
+  storefrontFormProblems,
+  storefrontTierDetail,
+  storefrontUi,
+} from "../lib/storefrontCopy.ts";
+
+const failures: string[] = [];
+
+function check(cond: boolean, message: string) {
+  if (!cond) failures.push(message);
+}
+
+check(parsePublicLang("es") === "es", "es parses");
+check(parsePublicLang("ES-mx") === "es", "region tags use the language");
+check(parsePublicLang("fr") === "fr", "fr still parses for existing links");
+check(parsePublicLang("de") === null, "other languages do not parse");
+check(parsePublicLang("") === null, "blank does not parse");
+check(langFromAcceptLanguage("es-US,es;q=0.9,en;q=0.8") === "es", "accept language prefers spanish");
+check(langFromAcceptLanguage("de,en;q=0.8") === "en", "accept language skips an unknown tag");
+check(
+  resolveRequestLang({ query: "es", cookie: "en", acceptLanguage: "fr" }) === "es",
+  "the query wins over a saved choice"
+);
+check(
+  resolveRequestLang({ query: null, cookie: "es", acceptLanguage: "en" }) === "es",
+  "the saved choice wins over the browser language"
+);
+check(
+  resolveRequestLang({ query: "nope", cookie: null, acceptLanguage: null }) === "en",
+  "a missing choice is english"
+);
+
+const redirected = quoteHomeRedirect(
+  new URL("https://quote.preppyservices.com/quote?lang=es&b=Gran%20Paraiso&line=01")
+);
+check(redirected?.pathname === "/", "quote redirect lands on the home path");
+check(redirected?.searchParams.get("lang") === "es", "quote redirect keeps lang");
+check(redirected?.searchParams.get("b") === "Gran Paraiso", "quote redirect keeps the building");
+check(redirected?.searchParams.get("line") === "01", "quote redirect keeps the line");
+check(
+  quoteHomeRedirect(new URL("https://quote.preppyservices.com/quote/?lang=es"))?.search === "?lang=es",
+  "a trailing slash on /quote keeps the query"
+);
+check(
+  quoteHomeRedirect(new URL("https://quote.preppyservices.com/quote/vendor?lang=es")) === null,
+  "/quote/vendor is not swallowed by the /quote redirect"
+);
+
+check(displayScheduleLabel("Wed Dec 2, 8:00 AM", "en") === "Wed Dec 2, 8:00 AM", "english slot labels stay");
+check(displayScheduleLabel("Wed Dec 2, 8:00 AM", "es") === "mié 2 de dic, 8:00 AM", "spanish slot label");
+check(displayScheduleLabel("Wed Dec 2", "es") === "mié 2 de dic", "spanish day label");
+check(displayScheduleLabel("Tue, Nov 24", "es") === "mar 24 de nov", "spanish storefront day");
+check(!displayScheduleLabel("Wed Dec 2, 8:00 AM", "es").includes("-"), "spanish slot label has no dash");
+
+check(storefrontUi("en").headline === STOREFRONT_COPY.headline, "english storefront copy stays the locked headline");
+check(
+  storefrontUi("es").headline === "Plan de mantenimiento de vidrio de storefront",
+  "spanish headline translates the maintenance plan"
+);
+check(
+  STOREFRONT_COPY_ES.callout === "4 visitas exteriores semanales y 1 visita interior al mes",
+  "spanish callout keeps four weekly exterior visits and one interior visit"
+);
+check(
+  STOREFRONT_COPY_ES.cardVisits === "4 visitas exteriores semanales, 1 visita interior al mes",
+  "spanish cards keep the same visit mix"
+);
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny, "es") === "$240 al mes", "tiny stays $240");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tinyfar, "es") === "$360 al mes", "small stays $360");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.medium, "es") === "$400 al mes", "medium stays $400");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.large, "es") === "$600 al mes", "large stays $600");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === "$240 a month", "english tiny price stays");
+check(storefrontCardPriceLabel(STOREFRONT_TIERS.walkby, "es") === STOREFRONT_COPY_ES.walkbyCard, "walk by has no monthly price");
+check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "english card names stay");
+check(storefrontTierDetail(STOREFRONT_TIERS.tiny, "en") === STOREFRONT_TIERS.tiny.detail, "english details stay");
+check(
+  storefrontTierDetail(STOREFRONT_TIERS.tiny, "es") === "Entrada sencilla o fachada pequeña de boutique",
+  "tiny description is translated"
+);
+check(
+  storefrontTierDetail(STOREFRONT_TIERS.large, "es") === "Storefront de esquina o fachada de varios vanos",
+  "large description is translated"
+);
+
+const spanishVisible = [
+  ...Object.values(STOREFRONT_COPY_ES),
+  storefrontTierDetail(STOREFRONT_TIERS.tiny, "es"),
+  storefrontTierDetail(STOREFRONT_TIERS.tinyfar, "es"),
+  storefrontTierDetail(STOREFRONT_TIERS.medium, "es"),
+  storefrontTierDetail(STOREFRONT_TIERS.large, "es"),
+  storefrontCardPriceLabel(STOREFRONT_TIERS.tiny, "es"),
+  storefrontCardPriceLabel(STOREFRONT_TIERS.large, "es"),
+];
+for (const line of spanishVisible) {
+  const withoutPhone = line.split("305-414-0305").join("");
+  check(!/[\u002D\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/.test(withoutPhone), `spanish storefront copy has a dash: ${line}`);
+}
+const spanishBlob = spanishVisible.join("\n");
+check(!/200\s*meters?/i.test(spanishBlob), "spanish storefront copy has no 200 meters");
+check(!/\b\d+\s*ft\b/i.test(spanishBlob), "spanish storefront copy has no footage");
+check(!/\bbonded\b|\blicen[sc]ed\b|\binsured\b/i.test(spanishBlob), "spanish storefront copy keeps the insurance wording limited");
+check(spanishBlob.includes("$240"), "spanish prices still show 240");
+check(spanishBlob.includes("$600"), "spanish prices still show 600");
+check(
+  storefrontFormProblems(
+    {
+      tierId: "",
+      hasSlot: false,
+      name: "",
+      business: "",
+      address: "",
+      email: "",
+      phone: "",
+    },
+    "es"
+  ).includes(STOREFRONT_COPY_ES.pickTier),
+  "spanish form errors use the spanish copy"
+);
+
+if (failures.length) {
+  console.error(failures.join("\n"));
+  process.exit(1);
+}
+
+console.log("public lang ok");
