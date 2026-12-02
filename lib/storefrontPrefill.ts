@@ -4,6 +4,7 @@
 // `size` is tiny, small, medium, large, or walkby. `tinyfar` is the old name
 // for small, and both select that card. Anything else is ignored.
 
+import type { PublicLang } from "./publicLang";
 import type { StorefrontTierId } from "./storefrontCopy";
 
 export const STOREFRONT_TEXT_MAX = 120;
@@ -59,6 +60,30 @@ export function matchBusinessType(raw: string | null | undefined): StorefrontBus
 export function businessTypeLabel(value: string): string {
   const hit = STOREFRONT_BUSINESS_TYPES.find((type) => type.value === value);
   return hit ? hit.label : "";
+}
+
+const BUSINESS_TYPE_ES: Record<StorefrontBusinessType, string> = {
+  shop: "Tienda",
+  restaurant: "Restaurante",
+  cafe: "Café",
+  gallery: "Galería",
+  showroom: "Showroom",
+  museum: "Museo",
+  other: "Otro",
+};
+
+export function businessTypeDisplay(value: StorefrontBusinessType, lang: PublicLang): string {
+  switch (lang) {
+    case "es":
+      return BUSINESS_TYPE_ES[value];
+    case "en":
+    case "fr":
+      return businessTypeLabel(value);
+    default: {
+      const unexpected: never = lang;
+      return unexpected;
+    }
+  }
 }
 
 export function matchStorefrontSize(raw: string | null | undefined): StorefrontTierId | "" {

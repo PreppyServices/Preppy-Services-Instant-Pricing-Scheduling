@@ -33,13 +33,15 @@ import {
 import { quotesByUnit, resolveUnitQuote, type PricedSource } from "../lib/lineResolver";
 import { SCHEDULER_EXEC_URL } from "../lib/schedulerExec";
 import {
-  BOOKING_CHANGES_LINE,
   BUILDING_ACCESS_COPY,
   bookedServiceSummary,
+  bookingChangesLine,
   buildingAccessEmail,
   splitVisitLabel,
 } from "../lib/buildingAccess";
+import { displayScheduleLabel } from "../lib/scheduleLabel";
 import BuildingAccessCard from "./BuildingAccessCard";
+import { usePublicLang } from "./LanguageProvider";
 import HolidayFlyer from "./HolidayFlyer";
 /**
  * Preppy Services — Luxury Quote Widget
@@ -210,6 +212,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     "flyer.hint": "Pinch or double-tap to zoom",
     "cta.sendImessage": "Email",
     "cta.checkAvailability": "Check Availability",
+    "service.storefront.title": "Storefront",
+    "service.storefront.sub": "Plan",
     "cta.pickBuilding": "Pick your building to see open times.",
     "cta.textSendPhoto": "Email info@preppyservices.com",
     "trust.whiteGlove": "White Glove",
@@ -257,16 +261,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     "service.custom.title": "Trabajo a Medida",
     "service.custom.sub": "Fotos | Chat",
     "badge.glass": "Detallado de Cristal de Balcón",
-    "badge.custom": "Trabajo a Medida — Cotización Directa",
+    "badge.custom": "Trabajo a medida, cotización directa",
     "selectResidence": "Seleccione Residencia",
     "building.change": "Cambiar edificio",
     "search.placeholder": "Busque su edificio.",
     "search.footer": "{count} residencias · Escriba para filtrar",
-    "unit.labelWithUnit": "Unidad {unit} — Línea",
+    "unit.labelWithUnit": "Unidad {unit}, línea",
     "unit.label": "Seleccionar Unidad / Línea",
     "unit.chooseLine": "Elegir línea",
-    "unit.pending": "Comparte tu unidad para una cotización",
-    "unit.autoDetectedLast2": "Línea {line} detectada de la unidad {unit} — toque para cambiar",
+    "unit.pending": "Comparta su unidad para una cotización",
+    "unit.autoDetectedLast2": "Línea {line} detectada de la unidad {unit}, toque para cambiar",
     "unit.autoDetectedExact": "Unidad {unit} coincidente · Línea {line}",
     "services.header": "Servicios",
     "glass.complete": "Detallado Completo de Cristal y Marco del Balcón",
@@ -276,11 +280,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     "glass.addon": "Complemento",
     "glass.selectUnitFirst": "Seleccione unidad primero",
     "custom.header": "Cuéntenos qué necesita",
-    "custom.placeholder": "Describa el trabajo — habitaciones, superficies, estado, fechas. Fotos bienvenidas por mensaje.",
+    "custom.placeholder": "Describa el trabajo, las habitaciones, las superficies, el estado y las fechas. Las fotos son bienvenidas por mensaje.",
     "custom.tappingSend": "El correo se abre con su edificio y unidad ya completados.",
     "price.directQuote": "Cotización directa",
-    "price.directHeadline": "Envíenos los detalles — responderemos con una cotización personalizada.",
-    "price.directSub": "Fotos, plano, alcance — lo que tenga.",
+    "price.directHeadline": "Envíenos los detalles, y le respondemos con una cotización personalizada.",
+    "price.directSub": "Fotos, plano, alcance, lo que tenga.",
     "price.residenceFinalizing": "Confirmamos el precio por línea antes de reservar.",
     "price.textPrivate": "Escríbanos por correo para una cotización privada.",
     "price.selectResidenceFirst": "Seleccione residencia y línea de unidad para ver precios",
@@ -320,9 +324,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     "flyer.hint": "Pellizque o toque dos veces para ampliar",
     "cta.sendImessage": "Email",
     "cta.checkAvailability": "Ver Disponibilidad",
+    "service.storefront.title": "Storefront",
+    "service.storefront.sub": "Plan",
     "cta.pickBuilding": "Elija su edificio para ver los horarios libres.",
     "cta.textSendPhoto": "Email info@preppyservices.com",
-    "trust.whiteGlove": "Guante Blanco",
+    "trust.whiteGlove": "Cuidado fino",
     "trust.whiteGlove.sub": "Servicio",
     "trust.coverage": "Certificado de seguro a petición",
     "trust.coverage.sub": "",
@@ -430,6 +436,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     "flyer.hint": "Pincez ou touchez deux fois pour zoomer",
     "cta.sendImessage": "Email",
     "cta.checkAvailability": "Vérifier la Disponibilité",
+    "service.storefront.title": "Storefront",
+    "service.storefront.sub": "Plan",
     "cta.pickBuilding": "Choisissez votre bâtiment pour voir les horaires ouverts.",
     "cta.textSendPhoto": "Email info@preppyservices.com",
     "trust.whiteGlove": "Gant Blanc",
@@ -782,17 +790,6 @@ export default function PreppyLuxuryWidget() {
 
     const landing = readFlyerLanding(window.location.pathname, p);
     const intP = p.get("interior");
-    const rawLang = (p.get("lang") || "").toLowerCase().slice(0, 2);
-    const navLang =
-      typeof navigator !== "undefined" ? navigator.language.slice(0, 2).toLowerCase() : "en";
-
-    const pickedLang: Lang = (
-      ["en", "es", "fr"].includes(rawLang)
-        ? rawLang
-        : ["en", "es", "fr"].includes(navLang)
-          ? navLang
-          : "en"
-    ) as Lang;
 
     return {
       building: matchedB,
@@ -808,7 +805,6 @@ export default function PreppyLuxuryWidget() {
       interior: (intP === "1" || intP === "true") && !!resolvedLine,
       intro: isIntroRequest(p, window.location.pathname),
       service: p.get("service"),
-      lang: pickedLang,
       flyerShow: landing.showFlyer,
       flyerNewsletter: landing.newsletter,
       flyerImpliesIntro: landing.impliesIntro,
@@ -831,7 +827,7 @@ export default function PreppyLuxuryWidget() {
   const [bandPrice, setBandPrice] = React.useState<number | null>(initialParams.bandPrice);
   const [callForQuote, setCallForQuote] = React.useState(initialParams.callForQuote);
   const [unitDraft, setUnitDraft] = React.useState(initialParams.unit ?? "");
-  const [lang, setLang] = React.useState<Lang>(initialParams.lang);
+  const { lang } = usePublicLang();
   const [includeInterior, setIncludeInterior] = React.useState<boolean>(initialParams.interior);
   const [introPricing, setIntroPricing] = React.useState<boolean>(initialParams.intro);
   const [flyerPeek, setFlyerPeek] = React.useState(false);
@@ -1297,7 +1293,7 @@ export default function PreppyLuxuryWidget() {
   ]);
 
   const hasPersonalization = !!(customerName || activeUnit);
-  const personalizationLabel = [customerName, activeUnit ? `Unit ${activeUnit}` : null]
+  const personalizationLabel = [customerName, activeUnit ? `${t("unit.number")} ${activeUnit}` : null]
     .filter(Boolean)
     .join(" · ");
 
@@ -1348,28 +1344,6 @@ export default function PreppyLuxuryWidget() {
       />
 
       <div className="relative mx-auto max-w-[460px]">
-        <div className={`${showFlyer ? "mb-2.5" : "mb-4"} flex items-center justify-center gap-1.5`}>
-          {(["en", "es", "fr"] as Lang[]).map((l) => {
-            const active = lang === l;
-            return (
-              <button
-                key={l}
-                type="button"
-                onClick={() => setLang(l)}
-                aria-label={`Language ${l.toUpperCase()}`}
-                aria-pressed={active}
-                className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] transition ${
-                  active
-                    ? "border-[#C5A572] bg-white text-[#0D1B24] shadow-[0_2px_10px_rgba(197,165,114,0.2)]"
-                    : "border-[#EAE1D7] bg-white/60 text-[#8B9399] hover:border-[#D8CEBF] hover:text-[#5A6972]"
-                }`}
-              >
-                {l}
-              </button>
-            );
-          })}
-        </div>
-
         {!showFlyer && (
         <div className="mb-6 text-center">
           <motion.div
@@ -1568,10 +1542,10 @@ export default function PreppyLuxuryWidget() {
                     className="col-span-2 flex min-h-11 flex-col items-center justify-center rounded-2xl border border-[#E6DED4] bg-[#FBFAF8] px-3 py-3 text-center transition hover:border-[#D8CEBF]"
                   >
                     <div className="text-[14px] font-semibold tracking-tight text-[#4A5A64]">
-                      Storefront
+                      {t("service.storefront.title")}
                     </div>
                     <div className="mt-0.5 text-[10px] uppercase tracking-[0.18em] text-[#8B9399]">
-                      Plan
+                      {t("service.storefront.sub")}
                     </div>
                   </a>
                 </div>
@@ -1952,7 +1926,7 @@ export default function PreppyLuxuryWidget() {
               <>
                 {nextOpening ? (
                   <p data-next-slot={nextOpening.start} className="mt-4 text-center text-[14px] text-[#5E6C75]">
-                    {t("price.nextOpening", { label: nextOpening.label })}
+                    {t("price.nextOpening", { label: displayScheduleLabel(nextOpening.label, lang) })}
                   </p>
                 ) : null}
                 {inlineSlots.length > 0 ? (
@@ -1962,7 +1936,9 @@ export default function PreppyLuxuryWidget() {
                     </div>
                     {Object.entries(groupSchedSlots(inlineSlots)).map(([day, daySlots]) => (
                       <div key={day}>
-                        <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">{day}</div>
+                        <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">
+                          {displayScheduleLabel(day, lang)}
+                        </div>
                         <div className="mt-2 flex flex-wrap gap-2">
                           {daySlots.map((s) => (
                             <button
@@ -2115,11 +2091,13 @@ export default function PreppyLuxuryWidget() {
                 >
                   {t("sched.successTitle")}
                 </div>
-                <div className="mt-2 text-[15px] font-medium text-[#0D1B24]">{confirmedLabel}</div>
+                <div className="mt-2 text-[15px] font-medium text-[#0D1B24]">
+                  {displayScheduleLabel(confirmedLabel, lang)}
+                </div>
                 <div data-booking-receipt className="mt-3 text-[14px] leading-relaxed text-[#0D1B24]">
                   {bookedServices ? <div data-booked-services>{bookedServices}</div> : null}
                   {bookedPrice ? <div data-booked-price>{bookedPrice}</div> : null}
-                  <div className="mt-2">{BOOKING_CHANGES_LINE}</div>
+                  <div className="mt-2">{bookingChangesLine(lang)}</div>
                 </div>
                 <div className="mt-2 text-[13px] leading-relaxed text-[#5E6C75]">
                   {contactPhone.trim() ? t("sched.successBody") : t("sched.successConfirm")}
@@ -2154,7 +2132,7 @@ export default function PreppyLuxuryWidget() {
 
                 {(building || activeUnit || total) && (
                   <div className="mt-1 text-[12px] text-[#6B7880]">
-                    {[building, activeUnit ? "Unit " + activeUnit : "", quoteLabel]
+                    {[building, activeUnit ? `${t("unit.number")} ${activeUnit}` : "", quoteLabel]
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
@@ -2214,7 +2192,7 @@ export default function PreppyLuxuryWidget() {
                         {Object.entries(groupSchedSlots(visibleSlots)).map(([day, daySlots]) => (
                           <div key={day}>
                             <div className="text-[11px] uppercase tracking-[0.18em] text-[#8B9399]">
-                              {day}
+                              {displayScheduleLabel(day, lang)}
                             </div>
                             <div className="mt-2 flex flex-wrap gap-2">
                               {daySlots.map((s) => (
@@ -2265,7 +2243,7 @@ export default function PreppyLuxuryWidget() {
                       {t("sched.confirmTitle")}
                     </div>
                     <div className="rounded-xl bg-[#FAF8F4] px-3 py-2 text-[14px] font-medium text-[#0D1B24]">
-                      {chosenSlot.label}
+                      {displayScheduleLabel(chosenSlot.label, lang)}
                       {building && (
                         <span className="font-normal text-[#6B7880]">
                           {"  ·  "}

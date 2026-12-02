@@ -2,7 +2,9 @@
 
 import { track } from "@vercel/analytics";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { usePublicLang } from "./LanguageProvider";
 import type { UtmParams } from "../lib/batchUtm";
+import { displayScheduleLabel } from "../lib/scheduleLabel";
 import { loadJobberBusy } from "../lib/jobberBusyClient";
 import { BOOKING_WINDOW_MIN, BUSY_BUFFER_MIN, removeBusySlots } from "../lib/jobberBusy";
 import { bookFailureReason, preppyJsonp } from "../lib/preppyJsonp";
@@ -15,18 +17,19 @@ import {
   type StorefrontBookInput,
 } from "../lib/storefrontBooking";
 import {
-  STOREFRONT_COPY,
   STOREFRONT_TIER_LIST,
   storefrontCardName,
   storefrontCardPriceLabel,
   storefrontFormProblems,
   storefrontReserveLabel,
   storefrontTierById,
-  type StorefrontTier,
+  storefrontTierDetail,
+  storefrontUi,
   type StorefrontTierId,
 } from "../lib/storefrontCopy";
 import {
   STOREFRONT_BUSINESS_TYPES,
+  businessTypeDisplay,
   businessTypeLabel,
   storefrontText,
   type StorefrontBusinessType,
@@ -56,16 +59,18 @@ function SlotDays({
   groups,
   chosenStart,
   onChoose,
+  lang,
 }: {
   groups: { day: string; slots: StorefrontSlot[] }[];
   chosenStart: string | null;
   onChoose: (slot: StorefrontSlot) => void;
+  lang: "en" | "es" | "fr";
 }) {
   return (
     <div className="space-y-4">
       {groups.map((group) => (
         <div key={group.day}>
-          <p className="text-base font-medium text-[#5A6972]">{group.day}</p>
+          <p className="text-base font-medium text-[#5A6972]">{displayScheduleLabel(group.day, lang)}</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {group.slots.map((slot) => {
               const selected = chosenStart === slot.start;
@@ -145,18 +150,20 @@ function Field({
 }
 
 function TierPrice({
-  tier,
   onDark,
   centered = false,
+  priceLabel,
+  visits,
 }: {
-  tier: StorefrontTier;
   onDark: boolean;
   centered?: boolean;
+  priceLabel: string;
+  visits: string;
 }) {
   return (
     <div className={`mt-3 ${centered ? "text-center" : ""}`}>
       <span data-storefront-price className="block text-[32px] font-semibold leading-none">
-        {storefrontCardPriceLabel(tier)}
+        {priceLabel}
       </span>
       <span
         data-storefront-visits
@@ -164,7 +171,7 @@ function TierPrice({
           onDark ? "bg-white text-[#0B5E63]" : "bg-[#103845] text-white"
         }`}
       >
-        {STOREFRONT_COPY.cardVisits}
+        {visits}
       </span>
     </div>
   );
@@ -185,6 +192,8 @@ export default function StorefrontBooking({
   prefill: StorefrontPrefill;
   utm: UtmParams;
 }) {
+  const { lang } = usePublicLang();
+  const STOREFRONT_COPY = storefrontUi(lang);
   const [businessType, setBusinessType] = useState<StorefrontBusinessType | "">(prefill.businessType);
   const [detailsOpen, setDetailsOpen] = useState(prefill.businessType !== "");
   const [tierId, setTierId] = useState<StorefrontTierId | "">(prefill.size);
@@ -256,15 +265,18 @@ export default function StorefrontBooking({
   const groups = useMemo(() => groupStorefrontDays(slotWindow.visible), [slotWindow.visible]);
   const laterGroups = useMemo(() => groupStorefrontDays(slotWindow.later), [slotWindow.later]);
 
-  const formProblems = storefrontFormProblems({
-    tierId,
-    hasSlot: Boolean(chosen),
-    name: yourName,
-    business: businessName,
-    address,
-    email,
-    phone,
-  });
+  const formProblems = storefrontFormProblems(
+    {
+      tierId,
+      hasSlot: Boolean(chosen),
+      name: yourName,
+      business: businessName,
+      address,
+      email,
+      phone,
+    },
+    lang
+  );
 
   const draft = (): StorefrontBookInput | null => {
     if (formProblems.length > 0 || !chosen || !tierId) return null;
@@ -341,14 +353,19 @@ export default function StorefrontBooking({
             className="mt-6 rounded-[28px] border border-[#E8E0D6] bg-white px-5 py-8 text-center shadow-[0_12px_40px_rgba(13,27,36,0.08)]"
           >
             <p className="text-[22px] leading-snug text-[#0D1B24]">{STOREFRONT_COPY.confirmation}</p>
-            <p className="mt-4 text-base font-medium">{chosen.day}</p>
+            <p className="mt-4 text-base font-medium">{displayScheduleLabel(chosen.day, lang)}</p>
             <p className="mt-1 text-base font-medium">{chosen.time}</p>
-            <p className="mt-4 text-base font-medium text-[#243740]">{storefrontCardName(selectedTier.id)}</p>
-            {selectedTier.detail ? (
-              <p className="mt-2 text-base text-[#243740]">{selectedTier.detail}</p>
+            <p className="mt-4 text-base font-medium text-[#243740]">{storefrontCardName(selectedTier.id, lang)}</p>
+            {storefrontTierDetail(selectedTier, lang) ? (
+              <p className="mt-2 text-base text-[#243740]">{storefrontTierDetail(selectedTier, lang)}</p>
             ) : null}
             <div className="text-[#0D1B24]">
-              <TierPrice tier={selectedTier} onDark={false} centered />
+              <TierPrice
+                onDark={false}
+                centered
+                priceLabel={storefrontCardPriceLabel(selectedTier, lang)}
+                visits={STOREFRONT_COPY.cardVisits}
+              />
             </div>
             <p className="mt-4 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.firstVisitMix}</p>
             <p className="mt-2 text-base font-semibold leading-snug text-[#0D1B24]">{STOREFRONT_COPY.ongoingVisits}</p>
@@ -430,11 +447,15 @@ export default function StorefrontBooking({
                       setShowError(false);
                     }}
                   />
-                  <span className="block text-base font-medium leading-snug">{storefrontCardName(tier.id)}</span>
-                  {tier.detail ? (
-                    <span className="mt-1 block text-base leading-snug">{tier.detail}</span>
+                  <span className="block text-base font-medium leading-snug">{storefrontCardName(tier.id, lang)}</span>
+                  {storefrontTierDetail(tier, lang) ? (
+                    <span className="mt-1 block text-base leading-snug">{storefrontTierDetail(tier, lang)}</span>
                   ) : null}
-                  <TierPrice tier={tier} onDark={selected} />
+                  <TierPrice
+                    onDark={selected}
+                    priceLabel={storefrontCardPriceLabel(tier, lang)}
+                    visits={STOREFRONT_COPY.cardVisits}
+                  />
                 </label>
               );
             })}
@@ -478,6 +499,7 @@ export default function StorefrontBooking({
             ) : slotState === "loaded" ? (
               <div className="mt-3 space-y-4">
                 <SlotDays
+                  lang={lang}
                   groups={groups}
                   chosenStart={chosen?.start ?? null}
                   onChoose={(slot) => {
@@ -497,6 +519,7 @@ export default function StorefrontBooking({
                 ) : null}
                 {showLaterTimes ? (
                   <SlotDays
+                    lang={lang}
                     groups={laterGroups}
                     chosenStart={chosen?.start ?? null}
                     onChoose={(slot) => {
@@ -592,7 +615,7 @@ export default function StorefrontBooking({
                           checked={selected}
                           onChange={() => setBusinessType(type.value)}
                         />
-                        {type.label}
+                        {businessTypeDisplay(type.value, lang)}
                       </label>
                     );
                   })}
@@ -642,7 +665,7 @@ export default function StorefrontBooking({
               onClick={scrollToStorefrontForm}
               className="min-h-11 w-full rounded-2xl bg-[#103845] px-4 py-3 text-base font-semibold leading-snug text-white"
             >
-              {storefrontReserveLabel(selectedTier)}
+              {storefrontReserveLabel(selectedTier, lang)}
             </button>
           </div>
         </div>

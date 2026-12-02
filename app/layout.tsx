@@ -3,8 +3,12 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { Analytics } from "@vercel/analytics/next";
+import { LanguageProvider } from "../components/LanguageProvider";
+import SiteHeader from "../components/SiteHeader";
 import { businessJsonLdJson } from "../lib/businessSchema";
+import { LANG_HEADER, parsePublicLang } from "../lib/publicLang";
 
 const SITE_URL = "https://quote.preppyservices.com";
 const SITE_TITLE = "Preppy Services | Balcony Glass Cleaning Price by Building";
@@ -74,9 +78,11 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const headerList = await headers();
+  const lang = parsePublicLang(headerList.get(LANG_HEADER)) ?? "en";
   return (
-    <html lang="en">
+    <html lang={lang}>
       <head>
         <link
           rel="alternate"
@@ -90,7 +96,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body>
-        {children}
+        <LanguageProvider initialLang={lang}>
+          <SiteHeader />
+          {children}
+        </LanguageProvider>
         <Analytics />
       </body>
     </html>

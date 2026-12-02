@@ -14,6 +14,7 @@ import {
 import { buildResidentialBookQuery } from "../lib/batchUtm.ts";
 import {
   BOOKING_CHANGES_LINE,
+  bookingChangesLine,
   BUILDING_ACCESS_ARRIVAL,
   BUILDING_ACCESS_CLEARANCE,
   BUILDING_ACCESS_COPY,
@@ -177,6 +178,26 @@ check(htmlBlock.includes("Services: {services}"), "confirmation html includes th
 check(htmlBlock.includes("Price: {price}"), "confirmation html includes the price");
 check(htmlBlock.includes(BOOKING_CHANGES_LINE), "confirmation html includes the changes line");
 check(!customerLineHasDash(BOOKING_CHANGES_LINE), "changes line has a dash");
+check(
+  bookingChangesLine("es") === `Para cambios, llame al ${PREPPY_ACCESS_PHONE}.`,
+  "spanish changes line"
+);
+check(bookingChangesLine("en") === BOOKING_CHANGES_LINE, "english changes line stays the receipt line");
+const esMessage = buildingAccessMessage(visit, "es");
+check(esMessage.includes("Joe Lanigan"), "spanish message names Joe Lanigan");
+check(esMessage.includes("unidad 3204"), "spanish message names the unit");
+check(esMessage.includes("Gracias, Alex"), "spanish message thanks the resident");
+check(esMessage.includes(PREPPY_ACCESS_PHONE), "spanish message uses the Preppy phone");
+check(esMessage.includes("mié 2 de dic"), "spanish message translates the visit date");
+check(!esMessage.includes("Thank you"), "spanish message is not the english note");
+check(
+  !/insured|licensed|bonded|jobber|ladder|pole|lift|rope/i.test(esMessage),
+  "spanish message avoids banned words"
+);
+check(!customerLineHasDash(esMessage), "spanish message has a dash");
+check(BUILDING_ACCESS_COPY.es.arrival === "Las llegadas son a las 9 AM o más tarde.", "spanish arrival line");
+check(BUILDING_ACCESS_COPY.es.clearance.includes("elevador de servicio"), "spanish clearance line");
+check(BUILDING_ACCESS_COPY.en.arrival === BUILDING_ACCESS_ARRIVAL, "english arrival line stays shared");
 check(
   bookedServiceSummary({
     serviceType: "glass",

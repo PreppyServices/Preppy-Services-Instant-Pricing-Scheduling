@@ -5,6 +5,7 @@
 // chosen tier and price. The full request summary rides on `notes`.
 
 import type { UtmParams } from "./batchUtm";
+import type { PublicLang } from "./publicLang";
 
 export const STOREFRONT_TITLE = "Storefront Glass Cleaning Plan | Preppy Services";
 
@@ -132,9 +133,84 @@ export const STOREFRONT_COPY = {
   needPhone: "Add a 10 digit phone number.",
 } as const;
 
+export const STOREFRONT_COPY_ES = {
+  brand: "Preppy Services",
+  title: "Vidrio de storefront",
+  subtitle: "Limpieza mensual de vidrio para su local.",
+  headline: "Plan de mantenimiento de vidrio de storefront",
+  callout: "4 visitas exteriores semanales y 1 visita interior al mes",
+  photoNote:
+    "¿No está seguro del tamaño? Envíe una foto rápida cuando nos escriba y confirmaremos su nivel exacto.",
+  cardVisits: "4 visitas exteriores semanales, 1 visita interior al mes",
+  walkbyCard: "Precio con una visita",
+  addDetails: "Agregar detalles",
+  photoAlt: "Fachada de vidrio con palmeras y torres reflejadas en los cristales.",
+  businessTypeLabel: "Tipo de negocio",
+  sizeLabel: "Tamaño del storefront",
+  visitMix: "4 visitas exteriores semanales y 1 visita interior al mes",
+  insured: "Certificado de seguro a petición.",
+  firstVisit: "Primera visita",
+  slotHint: "Elija el día de su primera visita. Horarios de la mañana, de lunes a sábado.",
+  firstVisitMix: "La primera visita siempre es interior y exterior.",
+  ongoingVisits: "Después, las visitas exteriores semanales son de noche, en el horario que usted prefiera.",
+  noSlots: "No hay ninguna mañana libre en los próximos 14 días. Escríbanos y lo acomodamos.",
+  retry: "Intentar de nuevo",
+  moreTimes: "Más horarios",
+  yourName: "Su nombre",
+  businessName: "Nombre del negocio",
+  businessAddress: "Dirección del negocio",
+  email: "Correo",
+  phone: "Teléfono",
+  submit: "Reservar mi primera visita",
+  sending: "Reservando",
+  confirmation: "¡Gracias! Le enviaremos un mensaje de texto para confirmar su primera visita.",
+  error: "No se pudo reservar. Intente de nuevo, o escríbanos.",
+  emailFallback: "Enviar mi reserva por correo a info@preppyservices.com",
+  pickType: "Elija un tipo de negocio.",
+  pickTier: "Elija el tamaño del storefront.",
+  pickSlot: "Elija un horario de la mañana.",
+  needName: "Agregue su nombre.",
+  needBusiness: "Agregue el nombre del negocio.",
+  needAddress: "Agregue la dirección del negocio.",
+  needEmail: "Agregue un correo válido.",
+  needPhone: "Agregue un teléfono de 10 dígitos.",
+} as const;
+
+export function storefrontUi(lang: PublicLang = "en") {
+  switch (lang) {
+    case "es":
+      return STOREFRONT_COPY_ES;
+    case "en":
+    case "fr":
+      return STOREFRONT_COPY;
+    default: {
+      const unexpected: never = lang;
+      return unexpected;
+    }
+  }
+}
+
 export const STOREFRONT_INFO_EMAIL = "info@preppyservices.com";
 
-export function storefrontCardName(id: StorefrontTierId): string {
+export function storefrontCardName(id: StorefrontTierId, lang: PublicLang = "en"): string {
+  if (lang === "es") {
+    switch (id) {
+      case "tiny":
+        return "Mini";
+      case "tinyfar":
+        return "Pequeño";
+      case "medium":
+        return "Mediano";
+      case "large":
+        return "Grande";
+      case "walkby":
+        return "No sé";
+      default: {
+        const unexpected: never = id;
+        throw new Error(`Unknown storefront tier ${String(unexpected)}`);
+      }
+    }
+  }
   switch (id) {
     case "tiny":
       return "Tiny";
@@ -154,12 +230,36 @@ export function storefrontCardName(id: StorefrontTierId): string {
 }
 
 /** Customer facing price. Dollar amounts stay on the tier. Walk by has no monthly price. */
-export function storefrontCardPriceLabel(tier: StorefrontTier): string {
-  return tier.priceLabel ?? STOREFRONT_COPY.walkbyCard;
+export function storefrontCardPriceLabel(tier: StorefrontTier, lang: PublicLang = "en"): string {
+  const copy = storefrontUi(lang);
+  if (tier.priceLabel == null || tier.monthly == null) return copy.walkbyCard;
+  if (lang === "es") return `$${tier.monthly} al mes`;
+  return tier.priceLabel;
 }
 
-export function storefrontReserveLabel(tier: StorefrontTier): string {
-  return `${storefrontCardName(tier.id)}, ${storefrontCardPriceLabel(tier)}. ${STOREFRONT_COPY.submit}`;
+export function storefrontReserveLabel(tier: StorefrontTier, lang: PublicLang = "en"): string {
+  return `${storefrontCardName(tier.id, lang)}, ${storefrontCardPriceLabel(tier, lang)}. ${storefrontUi(lang).submit}`;
+}
+
+export function storefrontTierDetail(tier: StorefrontTier, lang: PublicLang = "en"): string {
+  if (lang !== "es") return tier.detail;
+  const id = tier.id;
+  switch (id) {
+    case "tiny":
+      return "Entrada sencilla o fachada pequeña de boutique";
+    case "tinyfar":
+      return "Storefront sencillo estándar";
+    case "medium":
+      return "Storefront ancho o de dos vanos";
+    case "large":
+      return "Storefront de esquina o fachada de varios vanos";
+    case "walkby":
+      return STOREFRONT_COPY_ES.photoNote;
+    default: {
+      const unexpected: never = id;
+      throw new Error(`Unknown storefront tier ${String(unexpected)}`);
+    }
+  }
 }
 
 // Same blank check as storefrontText, kept local so this module does not import prefill.
@@ -167,25 +267,29 @@ function storefrontFieldFilled(raw: string): boolean {
   return raw.replace(/[\u0000-\u001F\u007F]/g, "").trim().length > 0;
 }
 
-export function storefrontFormProblems(input: {
-  tierId: StorefrontTierId | "";
-  hasSlot: boolean;
-  name: string;
-  business: string;
-  address: string;
-  email: string;
-  phone: string;
-}): string[] {
+export function storefrontFormProblems(
+  input: {
+    tierId: StorefrontTierId | "";
+    hasSlot: boolean;
+    name: string;
+    business: string;
+    address: string;
+    email: string;
+    phone: string;
+  },
+  lang: PublicLang = "en"
+): string[] {
+  const copy = storefrontUi(lang);
   const problems: string[] = [];
-  if (!input.tierId) problems.push(STOREFRONT_COPY.pickTier);
-  if (!input.hasSlot) problems.push(STOREFRONT_COPY.pickSlot);
-  if (!storefrontFieldFilled(input.name)) problems.push(STOREFRONT_COPY.needName);
-  if (!storefrontFieldFilled(input.business)) problems.push(STOREFRONT_COPY.needBusiness);
+  if (!input.tierId) problems.push(copy.pickTier);
+  if (!input.hasSlot) problems.push(copy.pickSlot);
+  if (!storefrontFieldFilled(input.name)) problems.push(copy.needName);
+  if (!storefrontFieldFilled(input.business)) problems.push(copy.needBusiness);
   if (input.tierId === "walkby" && !storefrontFieldFilled(input.address)) {
-    problems.push(STOREFRONT_COPY.needAddress);
+    problems.push(copy.needAddress);
   }
-  if (!isStorefrontEmail(input.email)) problems.push(STOREFRONT_COPY.needEmail);
-  if (!isStorefrontPhone(input.phone)) problems.push(STOREFRONT_COPY.needPhone);
+  if (!isStorefrontEmail(input.email)) problems.push(copy.needEmail);
+  if (!isStorefrontPhone(input.phone)) problems.push(copy.needPhone);
   return problems;
 }
 
