@@ -16,7 +16,7 @@ export const STOREFRONT_DESCRIPTION =
   "Monthly Miami storefront glass plans at $240, $360, $400 and $600. Four visits a month, 3 exterior only and 1 inside and out. No storefront discounts.";
 
 export const STOREFRONT_PLAN_FACTS =
-  "Tiny storefronts, under about 22 ft of glass, are $240 a month within about 200 meters of an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and Large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. Storefront plans do not include a first service or holiday discount.";
+  "Tiny storefronts are $240 a month near an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and Large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. Storefront plans do not include a first service or holiday discount.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
@@ -144,7 +144,7 @@ export const STOREFRONT_COPY_ES = {
   headline: "Plan de mantenimiento de vidrio de storefront",
   callout: "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
   planFacts:
-    "Los storefronts mini, de menos de unos 22 ft de vidrio, son $240 al mes a unos 200 metros de una cuenta Preppy existente, o $360 al mes más lejos. El mediano es $400 al mes, y el grande es $600 al mes. Cada plan es 4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera. Los planes de storefront no incluyen un descuento de primer servicio ni de temporada.",
+    "Los storefronts mini son $240 al mes cerca de una cuenta Preppy existente, o $360 al mes más lejos. El mediano es $400 al mes, y el grande es $600 al mes. Cada plan es 4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera. Los planes de storefront no incluyen un descuento de primer servicio ni de temporada.",
   photoNote:
     "¿No está seguro del tamaño? Envíe una foto rápida cuando nos escriba y confirmaremos su nivel exacto.",
   cardVisits: "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",

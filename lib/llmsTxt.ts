@@ -7,7 +7,7 @@ Preppy Services is a Miami field services company owned by Joseph Lanigan. We cl
 
 This site is the quote tool for Preppy Services, the public name of PREPROCK HOLDINGS LLC. Trusted, careful glass and home care. Details on request. Phone 305-414-0305. Email info@preppyservices.com. $2M umbrella, general liability and workers' comp coverage. Bonded and licensed. Certificates of insurance available on request. Hours are Monday through Saturday, 8:00 a.m. to 6:00 p.m. ET, closed Sunday. The marketing site and FAQ are at https://preppyservices.com and https://preppyservices.com/faq.
 
-Storefront plans: tiny storefronts, under about 22 ft of glass, are $240 a month within about 200 meters of an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. No storefront discounts. See https://quote.preppyservices.com/storefront.
+Storefront plans: Tiny storefronts are $240 a month near an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. No storefront discounts. See https://quote.preppyservices.com/storefront.
 
 Social: Yelp https://www.yelp.com/biz/preppy-services-miami, Houzz https://www.houzz.com/pro/josephlanigan, Manta https://www.manta.com/c/m1hdqyd/preppy-services, Nextdoor https://nextdoor.com/page/preppy-services-miami-fl/, Facebook https://www.facebook.com/profile.php?id=61580467193527, Instagram https://www.instagram.com/preppyservices/, TikTok https://www.tiktok.com/@preppyservices
 

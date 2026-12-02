@@ -108,9 +108,11 @@ for (const line of spanishVisible) {
   check(!/[\u002D\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/.test(withoutPhone), `spanish storefront copy has a dash: ${line}`);
 }
 const spanishBlob = spanishVisible.join("\n");
-check(/200\s*metros/i.test(spanishBlob), "spanish storefront copy explains the distance");
-check(spanishBlob.includes("22 ft"), "spanish storefront copy states the tiny glass size");
-check(!spanishBlob.includes("12 ft") && !spanishBlob.includes("45 ft"), "spanish storefront copy has no other footage");
+check(
+  spanishBlob.includes("Los storefronts mini son $240 al mes cerca de una cuenta Preppy existente, o $360 al mes más lejos."),
+  "spanish tiny plans stay in plain language"
+);
+check(!/12 ft|22 ft|45 ft|200 metro/i.test(spanishBlob), "spanish storefront copy has no footage or 200 meter wording");
 check(!/\bbonded\b|\blicen[sc]ed\b|\binsured\b/i.test(spanishBlob), "spanish storefront copy keeps the insurance wording limited");
 check(spanishBlob.includes("$240"), "spanish prices still show 240");
 check(spanishBlob.includes("$600"), "spanish prices still show 600");

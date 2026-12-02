@@ -199,8 +199,11 @@ test("storefront Spanish keeps the plan, the visit mix, and the same prices", as
   await expect(prices.nth(1)).toContainText("$360");
   await expect(prices.nth(2)).toContainText("$400");
   await expect(prices.nth(3)).toContainText("$600");
-  await expect(page.locator("[data-storefront-facts]")).toContainText("200 metros");
-  await expect(page.getByText("Cerca de una cuenta Preppy existente")).toBeVisible();
+  await expect(page.locator("[data-storefront-facts]")).toContainText(
+    "Los storefronts mini son $240 al mes cerca de una cuenta Preppy existente, o $360 al mes más lejos."
+  );
+  await expect(page.locator("[data-storefront-facts]")).not.toContainText(/12 ft|22 ft|45 ft|200 metro/i);
+  await expect(page.getByText("Cerca de una cuenta Preppy existente", { exact: true })).toBeVisible();
   await expect(page.getByText("Storefront mediano")).toBeVisible();
   await page.locator("#storefront-booking button[type='submit']").click();
   await expect(page.getByText("Elija el tamaño del storefront.")).toBeVisible();
@@ -217,4 +220,13 @@ test("storefront Spanish keeps the plan, the visit mix, and the same prices", as
   await page.goto("/?lang=es");
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
   await expect(page.locator("[data-residence-search]")).toHaveAttribute("placeholder", "Busque su edificio.");
+});
+
+test("public pages have no footage or 200 meter wording", async ({ page }) => {
+  const forbidden = /12 ft|22 ft|45 ft|200 meter/i;
+  for (const path of ["/", "/storefront", "/storefront?lang=es", "/llms.txt"]) {
+    const response = await page.request.get(path);
+    expect(response.ok(), path).toBeTruthy();
+    expect(await response.text(), path).not.toMatch(forbidden);
+  }
 });

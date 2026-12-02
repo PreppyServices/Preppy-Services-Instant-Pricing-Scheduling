@@ -26,6 +26,7 @@ import {
 } from "../lib/storefrontPrefill.ts";
 
 const failures: string[] = [];
+const FORBIDDEN_MEASURE = /12 ft|22 ft|45 ft|200 meter/i;
 
 function check(cond: boolean, message: string) {
   if (!cond) failures.push(message);
@@ -150,7 +151,10 @@ check(blob.includes("$240 a month"), "near tiny storefront stays $240 a month");
 check(blob.includes("$360 a month"), "far tiny storefront is $360 a month");
 check(blob.includes("$400 a month"), "medium storefront is $400 a month");
 check(blob.includes("$600 a month"), "large storefront is $600 a month");
-check(/200\s*meters/i.test(blob), "storefront copy explains the near and far tiny plans");
+check(
+  blob.includes("Tiny storefronts are $240 a month near an existing Preppy account, or $360 a month farther away."),
+  "tiny plans stay in plain language"
+);
 check(!/\b200m\b/i.test(blob), "storefront copy does not abbreviate 200m");
 check(/existing Preppy account/i.test(blob), "storefront copy names an existing account");
 check(!/proximity/i.test(blob), "storefront copy does not mention proximity");
@@ -163,9 +167,7 @@ check(
   blob.includes("Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier."),
   "unsure sizes can send a photo to confirm the tier"
 );
-check(!blob.includes("12 ft"), "visible storefront copy has no 12 ft measurement");
-check(blob.includes("22 ft of glass"), "visible storefront copy states the tiny glass size");
-check(!blob.includes("45 ft"), "visible storefront copy has no 45 ft measurement");
+check(!FORBIDDEN_MEASURE.test(blob), "visible storefront copy has no 12 ft, 22 ft, 45 ft, or 200 meter wording");
 check(!blob.includes("20%"), "storefront copy has no percent discount");
 check(!blob.includes("$192"), "near tiny storefront is not shown at a discount");
 check(!blob.includes("$288"), "far tiny storefront is not shown at a discount");
@@ -325,13 +327,10 @@ const storefrontSurface = [
 ].join("\n");
 check(storefrontSurface.includes("3 exterior only"), "storefront files state the exterior visits");
 check(storefrontSurface.includes("inside and out"), "storefront files state the inside and out visit");
-check(/200\s*meters/i.test(storefrontSurface), "storefront files explain near and far");
+check(!FORBIDDEN_MEASURE.test(storefrontSurface), "storefront files have no footage or 200 meter wording");
 check(!/\b200m\b/i.test(storefrontSurface), "storefront files do not abbreviate 200m");
 check(/existing Preppy account/i.test(storefrontSurface), "storefront files name an existing account");
 check(!storefrontSurface.includes("Trusted, careful glass and home care"), "storefront files drop the care line");
-check(!storefrontSurface.includes("12 ft"), "storefront files have no 12 ft measurement");
-check(storefrontSurface.includes("22 ft of glass"), "storefront files state the tiny glass size");
-check(!storefrontSurface.includes("45 ft"), "storefront files have no 45 ft measurement");
 
 const filled = {
   tierId: "medium" as const,
