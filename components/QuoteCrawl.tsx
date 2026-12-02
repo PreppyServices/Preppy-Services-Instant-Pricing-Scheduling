@@ -7,8 +7,11 @@ export default function QuoteCrawl() {
   return (
     <>
       <section className="quote-crawl" aria-label="Buildings">
-        <h1>Balcony glass cleaning price by building</h1>
-        <p>Pick your building and see your price in seconds. Miami balcony glass cleaning.</p>
+        <h1>Miami balcony glass price by unit</h1>
+        <p>
+          Enter your building and unit to see your Miami balcony glass price. New balcony clients get 20% off
+          the first service through December 31.
+        </p>
         <ul aria-hidden="true">
           {buildings.map((name) => (
             <li key={name}>{name}</li>

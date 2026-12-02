@@ -21,9 +21,9 @@ const cormorant = Cormorant_Garamond({
 });
 
 const SITE_URL = "https://quote.preppyservices.com";
-const SITE_TITLE = "Preppy Services | Balcony Glass Cleaning Price by Building";
+const SITE_TITLE = "Miami balcony glass price by unit | Preppy Services";
 const SITE_DESC =
-  "Pick your building and see your price in seconds. Miami balcony glass cleaning.";
+  "Enter your building and unit to see your Miami balcony glass price. New balcony clients get 20% off the first service through December 31.";
 const OG_IMAGE = `${SITE_URL}/og/building-picker.png`;
 const OG_ALT = "Preppy Services building picker. Pick your building, see your price.";
 

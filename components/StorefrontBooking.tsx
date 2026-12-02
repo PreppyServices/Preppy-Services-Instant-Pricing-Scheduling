@@ -406,6 +406,9 @@ export default function StorefrontBooking({
           >
             {STOREFRONT_COPY.callout}
           </p>
+          <p data-storefront-facts className="mt-3 text-left text-base leading-snug text-[#243740]">
+            {STOREFRONT_COPY.planFacts}
+          </p>
         </header>
 
         <fieldset data-storefront-plan>

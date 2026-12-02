@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import StorefrontBooking from "../../components/StorefrontBooking";
+import { storefrontServiceJsonLdJson } from "../../lib/storefrontSchema";
 import { readUtmSearch } from "../../lib/batchUtm";
 import {
   STOREFRONT_CANONICAL,
@@ -52,5 +53,13 @@ export default async function StorefrontPage({
   const params = searchParamsFromRecord(resolved);
   const prefill = readStorefrontPrefill(params.toString());
   const utm = readUtmSearch(params.toString());
-  return <StorefrontBooking prefill={prefill} utm={utm} />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: storefrontServiceJsonLdJson() }}
+      />
+      <StorefrontBooking prefill={prefill} utm={utm} />
+    </>
+  );
 }

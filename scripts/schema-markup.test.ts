@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { businessGraph, businessJsonLdHtml } from "../lib/businessSchema.ts";
 import { llmsTxtResponse } from "../lib/llmsTxt.ts";
+import { storefrontService } from "../lib/storefrontSchema.ts";
 
 const failures: string[] = [];
 
@@ -28,7 +29,7 @@ function customerProse(text: string): string {
 }
 
 function checkNoDash(text: string, label: string) {
-  const prose = customerProse(text).replaceAll("305-414-0305", " ");
+  const prose = customerProse(text).replaceAll("+1-305-414-0305", " ").replaceAll("305-414-0305", " ");
   const at = prose.search(DASH);
   if (at === -1) return;
   const snippet = prose.slice(Math.max(0, at - 30), at + 31);
@@ -160,11 +161,12 @@ check(!html.includes("add-on"), "JSON-LD must spell add on without a hyphen");
 const schemaProse: string[] = [];
 collectSchemaProse(businessGraph, schemaProse);
 checkNoDash(schemaProse.join("\n"), "JSON-LD customer-facing text");
-check(business.telephone === "+13054140305", "telephone must be +13054140305");
+check(business.telephone === "+1-305-414-0305", "telephone must be +1-305-414-0305");
+check(!html.includes("instant quote"), "JSON-LD must not say instant quote");
 check(!business.address?.streetAddress, "address must not include streetAddress");
+check(!business.address?.postalCode, "address must not include a postal code");
 check(business.address?.addressLocality === "Miami", "address locality");
 check(business.address?.addressRegion === "FL", "address region");
-check(business.address?.postalCode === "33137", "address postal code");
 check(business.address?.addressCountry === "US", "address country");
 const hours = business.openingHoursSpecification;
 check(hours?.length === 1, "openingHoursSpecification must be one entry");
@@ -193,14 +195,28 @@ check(!/paint/i.test(html), "JSON-LD must not mention painting");
 check(
   business.sameAs?.join("|") ===
     [
-      "https://www.tiktok.com/@preppyservices",
+      "https://www.yelp.com/biz/preppy-services-miami",
+      "https://www.houzz.com/pro/josephlanigan",
+      "https://www.manta.com/c/m1hdqyd/preppy-services",
+      "https://nextdoor.com/page/preppy-services-miami-fl/",
       "https://www.facebook.com/profile.php?id=61580467193527",
-      "https://instagram.com/preppyservices",
+      "https://www.instagram.com/preppyservices/",
+      "https://www.tiktok.com/@preppyservices",
     ].join("|"),
-  "sameAs must be TikTok, Facebook, and Instagram"
+  "sameAs must keep the live profile list"
 );
+check(!types.includes("Service"), "sitewide graph must not include a Service offer");
+const storefrontPage = readFileSync(join(process.cwd(), "app/storefront/page.tsx"), "utf8");
+check(storefrontPage.includes("storefrontServiceJsonLdJson"), "/storefront must emit the storefront Service");
+check(storefrontService["@type"] === "Service", "storefront schema is a Service");
+check(storefrontService.name === "Commercial Storefront Glass Cleaning", "storefront service name");
+check(!/balcony glass/i.test(storefrontService.name), "storefront schema must not offer balcony glass");
+check(!/instant quote/i.test(storefrontService.description), "storefront schema must not say instant quote");
+const offerPrices = storefrontService.hasOfferCatalog.itemListElement.map((offer) => offer.price);
+check(offerPrices.join("|") === "240|360|400|600", "storefront offers stay $240, $360, $400, and $600");
 
 const layout = readFileSync(join(process.cwd(), "app/layout.tsx"), "utf8");
+check(!layout.includes("storefrontService"), "the homepage layout must not emit the storefront Service");
 check(layout.includes("businessJsonLdJson"), "root layout must emit the JSON-LD on every page");
 check(
   layout.includes("application/ld+json"),
@@ -227,10 +243,11 @@ check(llmsBody.includes("info@preppyservices.com"), "/llms.txt missing email");
 check(llmsBody.includes("305-414-0305"), "/llms.txt must show 305-414-0305");
 check(!llmsBody.includes("305-250-2017"), "/llms.txt must not show another phone");
 check(!llmsBody.includes("+13054140305"), "/llms.txt phone must be 305-414-0305 only");
-check(!llmsBody.includes("12 ft"), "/llms.txt must not include footage");
-check(!llmsBody.includes("22 ft"), "/llms.txt must not include footage");
-check(!llmsBody.includes("45 ft"), "/llms.txt must not include footage");
-check(!/200\s*meter/i.test(llmsBody), "/llms.txt must not include a 200 meter claim");
+check(!llmsBody.includes("12 ft"), "/llms.txt must not include a 12 ft measurement");
+check(llmsBody.includes("22 ft"), "/llms.txt must describe the tiny storefront size");
+check(!llmsBody.includes("45 ft"), "/llms.txt must not include a 45 ft measurement");
+check(/200\s*meters/i.test(llmsBody), "/llms.txt must describe the near and far tiny plans");
+check(!/instant quote/i.test(llmsBody), "/llms.txt must not say instant quote");
 check(!/water[\s-]*fed/i.test(llmsBody), "/llms.txt must not say water fed");
 check(!/\bladders?\b/i.test(llmsBody), "/llms.txt must not say ladders");
 check(!/\blifts?\b/i.test(llmsBody), "/llms.txt must not say lifts");
@@ -252,19 +269,27 @@ check(
   "/llms.txt missing hours"
 );
 check(llmsBody.includes("https://www.tiktok.com/@preppyservices"), "/llms.txt missing TikTok");
-check(llmsBody.includes("https://instagram.com/preppyservices"), "/llms.txt missing Instagram");
-check(!llmsBody.includes("https://instagram.com/preppyservices/"), "/llms.txt Instagram URL must not add a slash");
+check(llmsBody.includes("https://www.instagram.com/preppyservices/"), "/llms.txt missing Instagram");
+check(llmsBody.includes("https://www.yelp.com/biz/preppy-services-miami"), "/llms.txt missing Yelp");
 check(
   llmsBody.includes("https://www.facebook.com/profile.php?id=61580467193527"),
   "/llms.txt missing Facebook"
 );
-check(!llmsBody.includes("$"), "/llms.txt must not include prices");
+check(llmsBody.includes("$240"), "/llms.txt missing the $240 storefront plan");
+check(llmsBody.includes("$360"), "/llms.txt missing the $360 storefront plan");
+check(llmsBody.includes("$400"), "/llms.txt missing the $400 storefront plan");
+check(llmsBody.includes("$600"), "/llms.txt missing the $600 storefront plan");
+check(
+  llmsBody.includes(
+    "$2M umbrella, general liability and workers' comp coverage. Bonded and licensed. Certificates of insurance available on request."
+  ),
+  "/llms.txt missing the approved coverage line"
+);
+check(!llmsBody.includes("$192"), "/llms.txt must not discount a storefront plan");
 check(!llmsBody.includes("2915"), "/llms.txt must not include a street address");
 check(!llmsBody.includes("Biscayne Blvd"), "/llms.txt must not include a street address");
-check(!/workers'?\s*comp/i.test(llmsBody), "/llms.txt must not mention workers' compensation");
 check(!/\binsured\b/i.test(llmsBody), "/llms.txt must not use an insured shorthand");
 check(!/\bBTR\b/.test(llmsBody), "/llms.txt must not claim a BTR");
-check(!/\blicen[sc]ed\b/i.test(llmsBody), "/llms.txt must not claim a license");
 check(!/paint/i.test(llmsBody), "/llms.txt must not mention painting");
 check(!/\d(?:\.\d)?\s*stars?/i.test(llmsBody), "/llms.txt must not include a star count");
 check(!llmsBody.includes("priced by tier"), "/llms.txt must not invent a pricing method");

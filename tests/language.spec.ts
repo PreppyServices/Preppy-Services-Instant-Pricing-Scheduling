@@ -181,7 +181,7 @@ test("storefront Spanish keeps the plan, the visit mix, and the same prices", as
   await page.goto("/storefront");
   await expect(page.locator("[data-storefront-headline]")).toHaveText("Storefront Glass Maintenance Plan");
   await expect(page.locator("[data-storefront-callout]")).toHaveText(
-    "4 weekly exterior visits and 1 interior visit per month"
+    "4 visits a month, 3 exterior only and 1 inside and out"
   );
   await expect(page.locator("[data-storefront-price]").nth(0)).toContainText("$240");
   await page.screenshot({ path: `${shots}/lang-en-mobile-storefront.png` });
@@ -192,16 +192,16 @@ test("storefront Spanish keeps the plan, the visit mix, and the same prices", as
     "Plan de mantenimiento de vidrio de storefront"
   );
   await expect(page.locator("[data-storefront-callout]")).toHaveText(
-    "4 visitas exteriores semanales y 1 visita interior al mes"
+    "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera"
   );
   const prices = page.locator("[data-storefront-price]");
   await expect(prices.nth(0)).toContainText("$240");
   await expect(prices.nth(1)).toContainText("$360");
   await expect(prices.nth(2)).toContainText("$400");
   await expect(prices.nth(3)).toContainText("$600");
-  await expect(page.locator("body")).not.toContainText("200 meters");
-  await expect(page.getByText("Entrada sencilla o fachada pequeña de boutique")).toBeVisible();
-  await expect(page.getByText("Storefront ancho o de dos vanos")).toBeVisible();
+  await expect(page.locator("[data-storefront-facts]")).toContainText("200 metros");
+  await expect(page.getByText("Cerca de una cuenta Preppy existente")).toBeVisible();
+  await expect(page.getByText("Storefront mediano")).toBeVisible();
   await page.locator("#storefront-booking button[type='submit']").click();
   await expect(page.getByText("Elija el tamaño del storefront.")).toBeVisible();
   await expect(page.getByText("Elija un horario de la mañana.")).toBeVisible();

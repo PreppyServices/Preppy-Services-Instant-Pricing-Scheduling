@@ -34,7 +34,7 @@ export const businessGraph = {
   name: "Preppy Services",
   legalName: "PREPROCK HOLDINGS LLC",
   url: QUOTE_URL,
-  telephone: "+13054140305",
+  telephone: "+1-305-414-0305",
   email: "info@preppyservices.com",
   description: DESCRIPTION,
   founder: {
@@ -45,7 +45,6 @@ export const businessGraph = {
     "@type": "PostalAddress",
     addressLocality: "Miami",
     addressRegion: "FL",
-    postalCode: "33137",
     addressCountry: "US",
   },
   areaServed: AREAS.map((name) => ({ "@type": "City", name })),
@@ -58,9 +57,13 @@ export const businessGraph = {
     },
   ],
   sameAs: [
-    "https://www.tiktok.com/@preppyservices",
+    "https://www.yelp.com/biz/preppy-services-miami",
+    "https://www.houzz.com/pro/josephlanigan",
+    "https://www.manta.com/c/m1hdqyd/preppy-services",
+    "https://nextdoor.com/page/preppy-services-miami-fl/",
     "https://www.facebook.com/profile.php?id=61580467193527",
-    "https://instagram.com/preppyservices",
+    "https://www.instagram.com/preppyservices/",
+    "https://www.tiktok.com/@preppyservices",
   ],
   potentialAction: {
     "@type": "ReserveAction",
