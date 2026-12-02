@@ -495,6 +495,7 @@ export default function StorefrontBooking({
                   groups={groups}
                   chosenStart={chosen?.start ?? null}
                   onChoose={(slot) => {
+                    if (!isStorefrontSlot(slot.start, Date.now())) return;
                     setChosen(slot);
                     setShowError(false);
                     safeTrack("storefront_slot_selected");
@@ -515,6 +516,7 @@ export default function StorefrontBooking({
                     groups={laterGroups}
                     chosenStart={chosen?.start ?? null}
                     onChoose={(slot) => {
+                      if (!isStorefrontSlot(slot.start, Date.now())) return;
                       setChosen(slot);
                       setShowError(false);
                       safeTrack("storefront_slot_selected");

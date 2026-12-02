@@ -2,7 +2,14 @@
  * Appointment slots: no Sundays in America/New_York, at least 24 hours out,
  * and no start after 4:00 PM America/New_York.
  */
-import { isBookableSlot, nextBookableSlot, reserveDecision } from "../lib/slotRules.ts";
+import {
+  etWallTimeToUtc,
+  isBookableSlot,
+  isHolidayBlackoutDate,
+  isHolidayBlackoutIso,
+  nextBookableSlot,
+  reserveDecision,
+} from "../lib/slotRules.ts";
 
 const failures: string[] = [];
 
@@ -138,6 +145,88 @@ check(
 check(
   nextBookableSlot([{ start: "not-a-time", label: "bad" }, earlySaturday], slotNow) === earlySaturday,
   "an unparseable start is skipped"
+);
+
+const holidayNow = Date.parse("2026-12-15T15:00:00.000Z");
+
+function ymdSpan(start: string, end: string): string[] {
+  const dates: string[] = [];
+  let cursor = start;
+  while (cursor <= end) {
+    dates.push(cursor);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cursor);
+    if (!match) break;
+    const shifted = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1));
+    cursor = shifted.toISOString().slice(0, 10);
+  }
+  return dates;
+}
+
+const holidayDates = ymdSpan("2026-12-22", "2027-01-01");
+check(holidayDates.length === 11, "the holiday blackout is 11 inclusive days");
+
+for (const ymd of holidayDates) {
+  const utc = etWallTimeToUtc(ymd, 10, 0);
+  check(utc != null, `${ymd} 10:00 AM ET converts`);
+  if (utc == null) continue;
+  const iso = new Date(utc).toISOString();
+  check(isHolidayBlackoutDate(ymd), `${ymd} is a holiday blackout date`);
+  check(isHolidayBlackoutIso(iso), `${ymd} 10:00 AM ET is a holiday blackout instant`);
+  check(!isBookableSlot(iso, holidayNow), `${ymd} is rejected well before the window`);
+  check(
+    reserveDecision("Gran Paraiso", iso, holidayNow) === "closed",
+    `${ymd} closes before Apps Script`
+  );
+}
+
+for (const ymd of ["2026-12-21", "2027-01-02"]) {
+  const morning = etWallTimeToUtc(ymd, 10, 0);
+  const afternoon = etWallTimeToUtc(ymd, 16, 0);
+  check(morning != null && afternoon != null, `${ymd} converts`);
+  if (morning == null || afternoon == null) continue;
+  const morningIso = new Date(morning).toISOString();
+  const afternoonIso = new Date(afternoon).toISOString();
+  check(!isHolidayBlackoutDate(ymd), `${ymd} is outside the holiday blackout`);
+  check(!isHolidayBlackoutIso(morningIso), `${ymd} 10:00 AM ET is outside the holiday blackout`);
+  check(isBookableSlot(morningIso, holidayNow), `${ymd} 10:00 AM ET is bookable`);
+  check(isBookableSlot(afternoonIso, holidayNow), `${ymd} 4:00 PM ET is bookable`);
+  check(reserveDecision("Gran Paraiso", morningIso, holidayNow) === "send", `${ymd} is sent`);
+}
+
+check(
+  reserveDecision("  ", new Date(etWallTimeToUtc("2026-12-25", 10, 0) || 0).toISOString(), holidayNow) ===
+    "missing-building",
+  "an empty building is still missing, not a holiday close"
+);
+check(!isHolidayBlackoutIso("not-a-time"), "an unparseable instant is not a holiday blackout");
+check(!isHolidayBlackoutDate("2026-12-2"), "a partial date is not a holiday blackout");
+check(
+  !isHolidayBlackoutIso("2026-12-22T04:59:00.000Z"),
+  "11:59 PM ET on Dec 21 is still Dec 21"
+);
+check(isHolidayBlackoutIso("2026-12-22T05:00:00.000Z"), "midnight ET on Dec 22 starts the blackout");
+check(isHolidayBlackoutIso("2027-01-02T04:59:00.000Z"), "11:59 PM ET on Jan 1 is still inside the blackout");
+check(!isHolidayBlackoutIso("2027-01-02T05:00:00.000Z"), "midnight ET on Jan 2 ends the blackout");
+check(
+  isBookableSlot("2027-01-02T05:00:00.000Z", holidayNow),
+  "midnight ET on Jan 2 stays bookable under the weekday and notice rules"
+);
+
+const dec21Opening = {
+  start: new Date(etWallTimeToUtc("2026-12-21", 10, 0) || 0).toISOString(),
+  label: "Mon Dec 21, 10:00 AM",
+};
+const christmasOpening = {
+  start: new Date(etWallTimeToUtc("2026-12-25", 10, 0) || 0).toISOString(),
+  label: "Fri Dec 25, 10:00 AM",
+};
+const jan2Opening = {
+  start: new Date(etWallTimeToUtc("2027-01-02", 10, 0) || 0).toISOString(),
+  label: "Sat Jan 2, 10:00 AM",
+};
+check(
+  nextBookableSlot([christmasOpening, jan2Opening, dec21Opening], holidayNow) === dec21Opening,
+  "the next opening skips the holiday blackout"
 );
 
 if (failures.length) {

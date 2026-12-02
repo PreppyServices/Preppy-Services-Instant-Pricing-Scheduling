@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { relayToGaby, scheduleRelay, type GabyRelayEnv } from "./gabyRelay";
+import { isHolidayBlackoutDate, isHolidayBlackoutIso } from "./slotRules";
 import {
   attemptConfirmedJobberWrite,
   jobberBookingWriteReady,
@@ -883,6 +884,26 @@ async function pushToJobberWithRetry(
   }
 }
 
+const SCHEDULE_FIELDS = ["start", "slotStart", "startIso", "date", "scheduledStart", "slotDate", "slot"] as const;
+
+function scheduleValueInHolidayBlackout(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return isHolidayBlackoutDate(trimmed);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) return false;
+  return isHolidayBlackoutIso(trimmed);
+}
+
+function payloadInHolidayBlackout(data: unknown): boolean {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const raw = data as Record<string, unknown>;
+  for (const field of SCHEDULE_FIELDS) {
+    if (scheduleValueInHolidayBlackout(raw[field])) return true;
+  }
+  return false;
+}
+
 export async function handleJobberBooking(request: Request, deps: JobberDeps): Promise<Response> {
   const log = deps.log ?? (() => {});
   const sleepImpl = deps.sleep ?? defaultSleep;
@@ -918,6 +939,10 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
         const neverRead: never = read;
         return json(400, { ok: false, synced: false, reason: "body", error: neverRead });
       }
+    }
+
+    if (payloadInHolidayBlackout(data)) {
+      return json(400, { ok: false, synced: false, reason: "closed", error: "closed" });
     }
 
     await writeConfirmedBooking(deps, booking, log);

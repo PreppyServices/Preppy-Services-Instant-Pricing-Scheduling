@@ -8,8 +8,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   STOREFRONT_EXCLUDED_DATES,
+  etDateString,
   etWallTimeToUtc,
   isBookableSlot,
+  isHolidayBlackoutDate,
   isStorefrontSlot,
   listStorefrontSlots,
   splitStorefrontSlotWindow,
@@ -25,9 +27,26 @@ function check(cond: boolean, message: string) {
 const HOUR = 60 * 60 * 1000;
 const farBefore = (startMs: number) => startMs - 48 * HOUR;
 
+const holidayBlackout = [
+  "2026-12-22",
+  "2026-12-23",
+  "2026-12-24",
+  "2026-12-25",
+  "2026-12-26",
+  "2026-12-27",
+  "2026-12-28",
+  "2026-12-29",
+  "2026-12-30",
+  "2026-12-31",
+  "2027-01-01",
+];
 check(
-  STOREFRONT_EXCLUDED_DATES.join(",") === "2026-11-26,2026-12-25,2027-01-01",
-  "holiday list is Thanksgiving, Christmas, and New Year"
+  STOREFRONT_EXCLUDED_DATES.join(",") === ["2026-11-26", ...holidayBlackout].join(","),
+  "holiday list keeps Thanksgiving and the Dec 22 through Jan 1 blackout"
+);
+check(
+  holidayBlackout.every((ymd) => isHolidayBlackoutDate(ymd)),
+  "every storefront holiday blackout date uses the shared rule"
 );
 
 const sunday8 = Date.parse("2026-11-29T13:00:00.000Z");
@@ -133,6 +152,43 @@ check(!listed.some((slot) => slot.start.startsWith("2026-11-29")), "Sunday Nov 2
 check(!listed.some((slot) => slot.start.startsWith("2026-11-23")), "Monday Nov 23 mornings are under 24 hours");
 check(!listed.some((slot) => slot.start.startsWith("2026-11-24T19")), "an afternoon the script offers is dropped");
 check(!listed.some((slot) => slot.start.startsWith("2026-12-07")), "a morning past the 14 day window is dropped");
+
+const holidayNow = Date.parse("2026-12-15T15:00:00.000Z");
+for (const ymd of holidayBlackout) {
+  const utc = etWallTimeToUtc(ymd, 10, 0);
+  check(utc != null, `${ymd} 10:00 AM ET converts for storefront`);
+  if (utc == null) continue;
+  check(
+    !isStorefrontSlot(new Date(utc).toISOString(), holidayNow),
+    `${ymd} is rejected by the storefront rule`
+  );
+}
+for (const ymd of ["2026-12-21", "2027-01-02"]) {
+  const utc = etWallTimeToUtc(ymd, 10, 0);
+  check(utc != null, `${ymd} 10:00 AM ET converts for an open storefront day`);
+  if (utc == null) continue;
+  check(
+    isStorefrontSlot(new Date(utc).toISOString(), holidayNow),
+    `${ymd} 10:00 AM ET is a storefront morning`
+  );
+}
+
+const nearHoliday = Date.parse("2026-12-20T15:00:00.000Z");
+const offeredAroundHoliday = [
+  "2026-12-21",
+  "2026-12-22",
+  "2026-12-24",
+  "2026-12-25",
+  "2026-12-28",
+  "2026-12-31",
+  "2027-01-01",
+  "2027-01-02",
+].map((ymd) => ({ start: new Date(etWallTimeToUtc(ymd, 10, 0) || 0).toISOString() }));
+const aroundHoliday = listStorefrontSlots(offeredAroundHoliday, nearHoliday);
+check(
+  aroundHoliday.map((slot) => etDateString(Date.parse(slot.start))).join(",") === "2026-12-21,2027-01-02",
+  "offered blackout mornings drop out and Dec 21 plus Jan 2 stay"
+);
 check(
   listed.every((slot) => !/[\u002D\u2013\u2014]/.test(slot.day) && !/[\u002D\u2013\u2014]/.test(slot.time)),
   "slot labels have no hyphen or dash"
