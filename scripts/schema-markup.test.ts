@@ -17,6 +17,7 @@ function check(cond: boolean, message: string) {
 
 // Hyphen, nonbreaking hyphen, figure dash, en dash, em dash, horizontal bar, minus.
 const DASH = /[\u002D\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/;
+const FORBIDDEN_MEASURE = /12 ft|22 ft|45 ft|200 meter/i;
 
 /** Customer-facing prose. URLs, markdown link targets, and code spans are ignored. */
 function customerProse(text: string): string {
@@ -83,6 +84,7 @@ check(!html.includes("makesOffer"), "JSON-LD must not include makesOffer");
 check(!html.includes("$"), "JSON-LD must not include prices");
 check(!html.includes("20%"), "JSON-LD must not include a discount");
 check(!html.includes("Gran Paraiso"), "JSON-LD must not include building catalog names");
+check(!FORBIDDEN_MEASURE.test(html), "homepage JSON-LD has no footage or 200 meter wording");
 
 const types: string[] = [];
 const forbiddenKeys = [
@@ -243,10 +245,23 @@ check(llmsBody.includes("info@preppyservices.com"), "/llms.txt missing email");
 check(llmsBody.includes("305-414-0305"), "/llms.txt must show 305-414-0305");
 check(!llmsBody.includes("305-250-2017"), "/llms.txt must not show another phone");
 check(!llmsBody.includes("+13054140305"), "/llms.txt phone must be 305-414-0305 only");
-check(!llmsBody.includes("12 ft"), "/llms.txt must not include a 12 ft measurement");
-check(llmsBody.includes("22 ft"), "/llms.txt must describe the tiny storefront size");
-check(!llmsBody.includes("45 ft"), "/llms.txt must not include a 45 ft measurement");
-check(/200\s*meters/i.test(llmsBody), "/llms.txt must describe the near and far tiny plans");
+check(
+  llmsBody.includes("Tiny storefronts are $240 a month near an existing Preppy account, or $360 a month farther away."),
+  "/llms.txt keeps the plain tiny storefront line"
+);
+const offers = storefrontService.hasOfferCatalog.itemListElement;
+check(
+  offers[0]?.description ===
+    "Tiny storefront near an existing Preppy account, 4 visits a month, 3 exterior only and 1 inside and out.",
+  "near tiny offer description stays plain"
+);
+check(
+  offers[1]?.description ===
+    "Tiny storefront farther from an existing Preppy account, 4 visits a month, 3 exterior only and 1 inside and out.",
+  "far tiny offer description stays plain"
+);
+check(!FORBIDDEN_MEASURE.test(llmsBody), "/llms.txt has no footage or 200 meter wording");
+check(!FORBIDDEN_MEASURE.test(JSON.stringify(storefrontService)), "storefront JSON-LD has no footage or 200 meter wording");
 check(!/instant quote/i.test(llmsBody), "/llms.txt must not say instant quote");
 check(!/water[\s-]*fed/i.test(llmsBody), "/llms.txt must not say water fed");
 check(!/\bladders?\b/i.test(llmsBody), "/llms.txt must not say ladders");
