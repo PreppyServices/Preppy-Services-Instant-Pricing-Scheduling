@@ -64,6 +64,8 @@ export const businessGraph = {
     "https://www.facebook.com/profile.php?id=61580467193527",
     "https://www.instagram.com/preppyservices/",
     "https://www.tiktok.com/@preppyservices",
+    "https://www.hotfrog.com/company/AaIuZrgmc3yrfpvJg7Vj4A/preppy-services/miami/glass-windows",
+    "https://www.alignable.com/miami-fl/preppy-services",
   ],
   potentialAction: {
     "@type": "ReserveAction",

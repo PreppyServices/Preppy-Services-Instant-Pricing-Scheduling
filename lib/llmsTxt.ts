@@ -9,7 +9,7 @@ This site is the quote tool for Preppy Services, the public name of PREPROCK HOL
 
 Storefront plans: Tiny storefronts are $240 a month near an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. No storefront discounts. See https://quote.preppyservices.com/storefront.
 
-Social: Yelp https://www.yelp.com/biz/preppy-services-miami, Houzz https://www.houzz.com/pro/josephlanigan, Manta https://www.manta.com/c/m1hdqyd/preppy-services, Nextdoor https://nextdoor.com/page/preppy-services-miami-fl/, Facebook https://www.facebook.com/profile.php?id=61580467193527, Instagram https://www.instagram.com/preppyservices/, TikTok https://www.tiktok.com/@preppyservices
+Social: Yelp https://www.yelp.com/biz/preppy-services-miami, Houzz https://www.houzz.com/pro/josephlanigan, Manta https://www.manta.com/c/m1hdqyd/preppy-services, Nextdoor https://nextdoor.com/page/preppy-services-miami-fl/, Facebook https://www.facebook.com/profile.php?id=61580467193527, Instagram https://www.instagram.com/preppyservices/, TikTok https://www.tiktok.com/@preppyservices, Hotfrog https://www.hotfrog.com/company/AaIuZrgmc3yrfpvJg7Vj4A/preppy-services/miami/glass-windows, Alignable https://www.alignable.com/miami-fl/preppy-services
 
 ## Key pages
 

@@ -117,7 +117,13 @@ async function run(request: Request, env: JobberEnv, fetchImpl: JobberDeps["fetc
     fetch: fetchImpl,
     log: (line) => lines.push(line),
   });
-  const body = (await response.json()) as { synced: boolean; reason?: string };
+  const body = (await response.json()) as {
+    ok?: boolean;
+    synced: boolean;
+    reason?: string;
+    attempts?: number;
+    bookingRef?: string;
+  };
   return { response, body, lines };
 }
 
@@ -198,7 +204,9 @@ check(noName.response.status === 400, "missing name is rejected");
 
 const calls: Call[] = [];
 const happy = await run(bookingRequest(lead), enabledEnv, happyFetch(calls));
-check(happy.response.status === 202 && happy.body.synced === true, "happy path returns 202 synced");
+check(happy.response.status === 200 && happy.body.synced === true && happy.body.ok === true, "happy path returns 200 synced");
+check(happy.body.attempts === 1, "happy path records one attempt");
+check(happy.body.bookingRef === "BK-100", "happy path keeps the booking id as the ref");
 const order = calls.map(classify);
 let cursor = -1;
 for (const step of ["token", "search", "clientCreate", "requestCreate"]) {
@@ -234,7 +242,7 @@ const failed = await run(bookingRequest(lead), enabledEnv, async (input) => {
   if (String(input).includes("/oauth/token")) return jsonResponse({ error: "invalid_grant" }, 400);
   return jsonResponse({ data: {} });
 });
-check(failed.response.status === 202 && failed.body.synced === false, "Jobber error returns 202 failed");
+check(failed.response.status === 502 && failed.body.synced === false && failed.body.ok === false, "Jobber error returns 502 failed");
 check(failed.body.reason === "token", "Jobber token failure names token");
 check(!logsHaveSecrets(failed.lines), "failed log has no secret or email");
 

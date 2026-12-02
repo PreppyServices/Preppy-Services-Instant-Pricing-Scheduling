@@ -349,7 +349,7 @@ const synced = await runBooking(lead, syncEnv, async (input) => {
     headers: { "Content-Type": "application/json" },
   });
 });
-check(synced.response.status === 202 && synced.json.reason === "token", "Jobber token failure stays a token failure");
+check(synced.response.status === 502 && synced.json.reason === "token", "Jobber token failure stays a token failure");
 check(syncCalls.some((call) => call.url === DEFAULT_URL), "a confirmed booking still forwards when Jobber sync fails");
 
 const timeoutCalls: Seen[] = [];
