@@ -20,6 +20,7 @@ import {
   utmSafeForRecord,
   type UtmParams,
 } from "../lib/batchUtm";
+import { trackBookingConversion } from "../lib/googleAds";
 import { emitQuotePixel, type QuotePixelMoment } from "../lib/metaPixel";
 import {
   FLYER_ASSETS,
@@ -897,6 +898,7 @@ export default function PreppyLuxuryWidget() {
   const [confirmedLabel, setConfirmedLabel] = React.useState<string>("");
   const [bookedServices, setBookedServices] = React.useState<string>("");
   const [bookedPrice, setBookedPrice] = React.useState<string>("");
+  const trackedAdsBookings = React.useRef(new Set<string>());
   const [fullUnit, setFullUnit] = React.useState<string>((initialParams.unit || "").trim());
   const [notes, setNotes] = React.useState<string>("");
   const [buildingNotifyAck, setBuildingNotifyAck] = React.useState(false);
@@ -1253,6 +1255,11 @@ export default function PreppyLuxuryWidget() {
         );
         setBookedPrice(total != null ? `$${total}` : "");
         safeQuotePixel("book_confirmed", total);
+        const adsKey = bookingId.trim() || `slot:${chosenSlot.start}`;
+        if (!trackedAdsBookings.current.has(adsKey)) {
+          trackedAdsBookings.current.add(adsKey);
+          trackBookingConversion({ total, bookingId });
+        }
         setBookState("done");
       } else if (res && res.reason === "slot_taken") {
         safeTrack("booking_taken");

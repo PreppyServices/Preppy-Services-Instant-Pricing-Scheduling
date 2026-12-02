@@ -58,6 +58,21 @@ check(
   "/quote/vendor is not swallowed by the /quote redirect"
 );
 
+const adsRedirect = quoteHomeRedirect(
+  new URL(
+    "https://quote.preppyservices.com/quote?utm_source=google&utm_medium=cpc&utm_campaign=balcony&utm_content=gran&utm_term=glass&gclid=GCL.test_id-2&b=Gran%20Paraiso&line=02"
+  )
+);
+check(adsRedirect?.pathname === "/", "ads quote redirect lands on the home path");
+check(adsRedirect?.searchParams.get("gclid") === "GCL.test_id-2", "quote redirect keeps gclid");
+check(adsRedirect?.searchParams.get("utm_source") === "google", "quote redirect keeps utm_source");
+check(adsRedirect?.searchParams.get("utm_medium") === "cpc", "quote redirect keeps utm_medium");
+check(adsRedirect?.searchParams.get("utm_campaign") === "balcony", "quote redirect keeps utm_campaign");
+check(adsRedirect?.searchParams.get("utm_content") === "gran", "quote redirect keeps utm_content");
+check(adsRedirect?.searchParams.get("utm_term") === "glass", "quote redirect keeps utm_term");
+check(adsRedirect?.searchParams.get("b") === "Gran Paraiso", "quote redirect keeps the building beside gclid");
+check(adsRedirect?.searchParams.get("line") === "02", "quote redirect keeps the line beside gclid");
+
 check(displayScheduleLabel("Wed Dec 2, 8:00 AM", "en") === "Wed Dec 2, 8:00 AM", "english slot labels stay");
 check(displayScheduleLabel("Wed Dec 2, 8:00 AM", "es") === "mié 2 de dic, 8:00 AM", "spanish slot label");
 check(displayScheduleLabel("Wed Dec 2", "es") === "mié 2 de dic", "spanish day label");

@@ -5,10 +5,12 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Cormorant_Garamond } from "next/font/google";
 import { headers } from "next/headers";
+import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import { LanguageProvider } from "../components/LanguageProvider";
 import SiteHeader from "../components/SiteHeader";
 import { businessJsonLdJson } from "../lib/businessSchema";
+import { GOOGLE_ADS_GTAG_INIT, GOOGLE_ADS_GTAG_SRC } from "../lib/googleAds";
 import { LANG_HEADER, parsePublicLang } from "../lib/publicLang";
 
 const cormorant = Cormorant_Garamond({
@@ -111,6 +113,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {children}
         </LanguageProvider>
         <Analytics />
+        <Script src={GOOGLE_ADS_GTAG_SRC} strategy="afterInteractive" />
+        <Script id="google-ads-gtag" strategy="afterInteractive">
+          {GOOGLE_ADS_GTAG_INIT}
+        </Script>
       </body>
     </html>
   );
