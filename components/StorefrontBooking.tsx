@@ -213,17 +213,6 @@ export default function StorefrontBooking({
   const [attempted, setAttempted] = useState(false);
   const [failedInput, setFailedInput] = useState<StorefrontBookInput | null>(null);
 
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (document.getElementById("preppy-cormorant")) return;
-    const link = document.createElement("link");
-    link.id = "preppy-cormorant";
-    link.rel = "stylesheet";
-    link.href =
-      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&display=swap";
-    document.head.appendChild(link);
-  }, []);
-
   const loadSlots = useCallback(async () => {
     setSlotState("loading");
     setSlots([]);
@@ -344,7 +333,7 @@ export default function StorefrontBooking({
         <div className="mx-auto w-full max-w-[760px]">
           <p
             className="text-center text-4xl text-[#0D1B24]"
-            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 400 }}
+            style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 400 }}
           >
             {STOREFRONT_COPY.brand}
           </p>

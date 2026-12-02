@@ -1,22 +1,46 @@
 // Site-wide business graph for quote.preppyservices.com.
-// Facts only: no prices, discounts, review counts, or ratings.
-// No FAQPage: those questions are not visible on the quote site.
-// Preppy is a service-area business, so the address has no street.
+// Facts only: no prices, discounts, review counts, ratings, or street address.
+// No FAQPage: those questions live on preppyservices.com/faq.
 // The telephone is the number already shown on the quote page: 305-414-0305.
 
 const QUOTE_URL = "https://quote.preppyservices.com";
 const BUSINESS_ID = "https://preppyservices.com/#business";
 
-const business = {
-  "@type": "LocalBusiness",
+const DESCRIPTION =
+  "Preppy Services is a Miami field services company owned by Joseph Lanigan. We clean balcony, interior and storefront glass, plus amenity and building glass, for residents, associations, property managers and commercial owners in Miami, Miami Beach, Brickell, Edgewater, Downtown Miami and Coral Gables. Get a price at https://quote.preppyservices.com.";
+
+const AREAS = [
+  "Miami",
+  "Miami Beach",
+  "Brickell",
+  "Edgewater",
+  "Downtown Miami",
+  "Coral Gables",
+] as const;
+
+const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
+export const businessGraph = {
+  "@context": "https://schema.org",
+  "@type": ["LocalBusiness", "HomeAndConstructionBusiness"],
   "@id": BUSINESS_ID,
   name: "Preppy Services",
-  description:
-    "Preppy Services is a Miami field services company. Core work is balcony glass cleaning for residential towers. Trusted, careful glass and home care. Get an instant quote at quote.preppyservices.com. Details on request. Interior glass is an add on priced by tier, not included in the balcony price.",
   legalName: "PREPROCK HOLDINGS LLC",
   url: QUOTE_URL,
-  email: "info@preppyservices.com",
   telephone: "+13054140305",
+  email: "info@preppyservices.com",
+  description: DESCRIPTION,
+  founder: {
+    "@type": "Person",
+    name: "Joseph Lanigan",
+  },
   address: {
     "@type": "PostalAddress",
     addressLocality: "Miami",
@@ -24,44 +48,25 @@ const business = {
     postalCode: "33137",
     addressCountry: "US",
   },
-  areaServed: [
-    { "@type": "City", name: "Miami", addressRegion: "FL", addressCountry: "US" },
-    { "@type": "City", name: "Miami Beach", addressRegion: "FL", addressCountry: "US" },
-    { "@type": "Place", name: "Brickell", addressRegion: "FL", addressCountry: "US" },
-    { "@type": "Place", name: "Edgewater", addressRegion: "FL", addressCountry: "US" },
-    { "@type": "Place", name: "Downtown Miami", addressRegion: "FL", addressCountry: "US" },
-    { "@type": "City", name: "Coral Gables", addressRegion: "FL", addressCountry: "US" },
-  ],
+  areaServed: AREAS.map((name) => ({ "@type": "City", name })),
   openingHoursSpecification: [
     {
       "@type": "OpeningHoursSpecification",
-      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      dayOfWeek: [...WEEKDAYS],
       opens: "08:00",
       closes: "18:00",
     },
   ],
   sameAs: [
-    "https://instagram.com/preppyservices/",
-    "https://www.facebook.com/profile.php?id=61580467193527",
     "https://www.tiktok.com/@preppyservices",
+    "https://www.facebook.com/profile.php?id=61580467193527",
+    "https://instagram.com/preppyservices",
   ],
-  makesOffer: {
-    "@type": "Offer",
-    name: "Balcony glass cleaning",
-    url: QUOTE_URL,
-    areaServed: { "@type": "City", name: "Miami" },
-    itemOffered: {
-      "@type": "Service",
-      name: "Balcony glass cleaning",
-      url: QUOTE_URL,
-      areaServed: { "@type": "City", name: "Miami" },
-    },
+  potentialAction: {
+    "@type": "ReserveAction",
+    target: QUOTE_URL,
+    name: "Get a price",
   },
-};
-
-export const businessGraph = {
-  "@context": "https://schema.org",
-  "@graph": [business],
 };
 
 /** JSON inserted into the site-wide application/ld+json script. */

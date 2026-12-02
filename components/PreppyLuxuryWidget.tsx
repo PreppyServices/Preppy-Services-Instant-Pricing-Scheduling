@@ -100,8 +100,7 @@ import HolidayFlyer from "./HolidayFlyer";
  *   3. `verifiedBuildings` = floor plans confirmed. These show line selectors.
  *   4. `placeholderBuildings` = full research backlog reference list.
  *      Already-priced buildings are auto-filtered at runtime.
- *   5. FONT: Cormorant Garamond injected via Google Fonts useEffect.
- *      For Next.js App Router: replace useEffect with next/font/google.
+ *   5. FONT: Cormorant Garamond is loaded in the root layout with next/font.
  *
  * CHATGPT WORKFLOW — 10 buildings at a time:
  *   Paste this file + the instruction below into a new ChatGPT conversation:
@@ -682,17 +681,6 @@ export default function PreppyLuxuryWidget() {
       transition: { duration: 1.35, delay, ease: [0.19, 1, 0.22, 1] },
     }),
   };
-
-  React.useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (document.getElementById("preppy-cormorant")) return;
-    const link = document.createElement("link");
-    link.id = "preppy-cormorant";
-    link.rel = "stylesheet";
-    link.href =
-      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&display=swap";
-    document.head.appendChild(link);
-  }, []);
 
   const INFO_EMAIL = "info@preppyservices.com";
 
@@ -1327,7 +1315,7 @@ export default function PreppyLuxuryWidget() {
 
   return (
     <div
-      className={`relative min-h-screen bg-[#F5F1EA] text-[#0D1B24] px-4 ${
+      className={`relative min-h-screen overflow-x-clip bg-[#F5F1EA] px-4 text-[#0D1B24] ${
         showFlyer ? "py-3.5 md:py-8" : "py-7 md:py-9"
       }`}
       data-flyer-landing={showFlyer ? "open" : "closed"}
@@ -1345,7 +1333,7 @@ export default function PreppyLuxuryWidget() {
 
       <div className="relative mx-auto max-w-[460px]">
         {!showFlyer && (
-        <div className="mb-6 text-center">
+        <div className="mb-6 text-left">
           <motion.div
             initial="hidden"
             animate="visible"
@@ -1353,7 +1341,7 @@ export default function PreppyLuxuryWidget() {
             variants={heroReveal}
             className="text-5xl md:text-6xl leading-none"
             style={{
-              fontFamily: "'Cormorant Garamond', Georgia, serif",
+              fontFamily: "var(--font-cormorant), Georgia, serif",
               fontWeight: 300,
               letterSpacing: "-0.02em",
             }}
@@ -1489,7 +1477,7 @@ export default function PreppyLuxuryWidget() {
                 </div>
               )}
               {!buildingLocked && (
-                <div className="rounded-2xl border border-[#EAE1D7] bg-[#FCFAF7] px-4 py-3 text-center">
+                <div className="rounded-2xl border border-[#EAE1D7] bg-[#FCFAF7] px-4 py-3 text-left">
                   <div className="text-[11px] uppercase tracking-[0.22em] text-[#5A6972]">
                     {t(serviceBadgeKey(serviceType))}
                   </div>
@@ -1513,7 +1501,7 @@ export default function PreppyLuxuryWidget() {
                         type="button"
                         data-service-tile={s.id}
                         onClick={() => setServiceType(s.id)}
-                        className={`min-w-0 rounded-2xl border px-3 py-3 text-center transition ${
+                        className={`min-h-11 min-w-0 rounded-2xl border px-3 py-3 text-center transition ${
                           active
                             ? "border-[#0F7C82] bg-white shadow-[0_6px_20px_rgba(15,124,130,0.12)]"
                             : "border-[#E6DED4] bg-[#FBFAF8] hover:border-[#D8CEBF]"
@@ -1572,7 +1560,7 @@ export default function PreppyLuxuryWidget() {
                     type="button"
                     data-change-building="true"
                     onClick={unlockBuilding}
-                    className="mt-1.5 text-[13px] font-medium text-[#0F7C82] underline decoration-[#B7D6D4] underline-offset-4"
+                    className="mt-1.5 inline-flex min-h-11 items-center text-[13px] font-medium text-[#0F7C82] underline decoration-[#B7D6D4] underline-offset-4"
                   >
                     {t("building.change")}
                   </button>
@@ -1830,20 +1818,20 @@ export default function PreppyLuxuryWidget() {
                   </button>
                 )}
                 {usesUnitQuote && callForQuote ? (
-                  <div className="text-center" data-quote-call="true">
+                  <div className="text-left" data-quote-call="true">
                     <a href="tel:+13054140305" className="text-[18px] font-semibold text-[#0F7C82]">
                       <CallLabel label={t("price.call")} />
                     </a>
                   </div>
                 ) : usesUnitQuote && regularPrice == null ? (
-                  <div className="text-center text-[16px] text-[#5E6C75]">{t("price.enterUnit")}</div>
+                  <div className="text-left text-[16px] text-[#5E6C75]">{t("price.enterUnit")}</div>
                 ) : building && !hasLines && !usesUnitQuote ? (
-                  <div className="text-center">
+                  <div className="text-left">
                     <div className="text-[16px] text-[#5E6C75]">{t("price.residenceFinalizing")}</div>
                     <div className="mt-2 text-[14px] text-[#0F7C82]">{t("price.textPrivate")}</div>
                   </div>
                 ) : !unitLine ? (
-                  <div className="text-center text-[16px] text-[#5E6C75]">
+                  <div className="text-left text-[16px] text-[#5E6C75]">
                     {t("price.selectResidenceFirst")}
                   </div>
                 ) : (
@@ -1913,7 +1901,8 @@ export default function PreppyLuxuryWidget() {
               <a
                 href={buildCustomEmailURL()}
                 onClick={handleBookingClick}
-                className="group relative mt-4 flex w-full items-center justify-center overflow-hidden rounded-2xl bg-[#103845] px-5 py-4 text-[18px] font-semibold tracking-tight text-white shadow-[0_12px_28px_rgba(16,56,69,0.18)] transition duration-200 hover:bg-[#123F4D]"
+                data-homepage-cta="primary"
+                className="group relative mt-4 flex min-h-11 w-fit max-w-full items-center justify-start overflow-hidden rounded-full bg-[#103845] px-5 py-3 text-left text-[18px] font-semibold tracking-tight text-white shadow-[0_12px_28px_rgba(16,56,69,0.18)] transition duration-200 hover:bg-[#123F4D]"
               >
                 <span
                   aria-hidden="true"
@@ -1925,13 +1914,13 @@ export default function PreppyLuxuryWidget() {
             ) : (
               <>
                 {nextOpening ? (
-                  <p data-next-slot={nextOpening.start} className="mt-4 text-center text-[14px] text-[#5E6C75]">
+                  <p data-next-slot={nextOpening.start} className="mt-4 text-left text-[14px] text-[#5E6C75]">
                     {t("price.nextOpening", { label: displayScheduleLabel(nextOpening.label, lang) })}
                   </p>
                 ) : null}
                 {inlineSlots.length > 0 ? (
                   <div data-open-slots="ready" className="mt-4 space-y-3">
-                    <div className="text-center text-[12px] uppercase tracking-[0.18em] text-[#8B9399]">
+                    <div className="text-left text-[12px] uppercase tracking-[0.18em] text-[#8B9399]">
                       {t("slots.inline")}
                     </div>
                     {Object.entries(groupSchedSlots(inlineSlots)).map(([day, daySlots]) => (
@@ -1953,7 +1942,7 @@ export default function PreppyLuxuryWidget() {
                                 setChosenSlot({ start: s.start, label: s.label });
                                 setSchedOpen(true);
                               }}
-                              className="rounded-xl border border-[#E7DED3] px-3 py-2 text-[13px] text-[#0D1B24] transition hover:border-[#C5A572]"
+                              className="inline-flex min-h-11 items-center rounded-xl border border-[#E7DED3] px-3 text-[13px] text-[#0D1B24] transition hover:border-[#C5A572]"
                             >
                               {s.time}
                             </button>
@@ -1967,7 +1956,8 @@ export default function PreppyLuxuryWidget() {
                   type="button"
                   onClick={openScheduler}
                   disabled={!building}
-                  className="group relative mt-4 flex w-full items-center justify-center overflow-hidden rounded-2xl bg-[#103845] px-5 py-4 text-[18px] font-semibold tracking-tight text-white shadow-[0_12px_28px_rgba(16,56,69,0.18)] transition duration-200 hover:bg-[#123F4D] disabled:cursor-not-allowed disabled:opacity-50"
+                  data-homepage-cta="primary"
+                  className="group relative mt-4 flex min-h-11 w-fit max-w-full items-center justify-start overflow-hidden rounded-full bg-[#103845] px-5 py-3 text-left text-[18px] font-semibold tracking-tight text-white shadow-[0_12px_28px_rgba(16,56,69,0.18)] transition duration-200 hover:bg-[#123F4D] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span
                     aria-hidden="true"
@@ -1977,14 +1967,15 @@ export default function PreppyLuxuryWidget() {
                   {t("cta.checkAvailability")}
                 </button>
                 {!building && (
-                  <p className="mt-2 text-center text-[13px] text-[#5E6C75]">{t("cta.pickBuilding")}</p>
+                  <p className="mt-2 text-left text-[13px] text-[#5E6C75]">{t("cta.pickBuilding")}</p>
                 )}
               </>
             )}
 
             <a
               href="mailto:info@preppyservices.com"
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-[#D8CEBF] bg-white px-5 py-3.5 text-[15px] font-medium tracking-tight text-[#0D1B24] transition hover:border-[#C5A572] hover:bg-[#FDFCF9]"
+              data-homepage-cta="secondary"
+              className="mt-3 flex min-h-11 w-fit max-w-full items-center justify-start gap-2 rounded-full border border-[#D8CEBF] bg-white px-5 py-3 text-left text-[15px] font-medium tracking-tight text-[#0D1B24] transition hover:border-[#C5A572] hover:bg-[#FDFCF9]"
             >
               <span className="text-[#0F7C82]">✉</span>
               {t("cta.textSendPhoto")}
@@ -2038,7 +2029,7 @@ export default function PreppyLuxuryWidget() {
           <div className="w-full max-w-sm rounded-[24px] bg-white p-6 shadow-2xl">
             <div
               className="text-3xl tracking-tight text-[#0D1B24]"
-              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 400 }}
+              style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 400 }}
             >
               {t("support.title")}
             </div>
@@ -2087,7 +2078,7 @@ export default function PreppyLuxuryWidget() {
                 <div className="text-[34px] text-[#C5A572]">✓</div>
                 <div
                   className="mt-1 text-3xl tracking-tight text-[#0D1B24]"
-                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 400 }}
+                  style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 400 }}
                 >
                   {t("sched.successTitle")}
                 </div>
@@ -2116,14 +2107,14 @@ export default function PreppyLuxuryWidget() {
                 <div className="flex items-start justify-between gap-3">
                   <div
                     className="text-2xl tracking-tight text-[#0D1B24]"
-                    style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 400 }}
+                    style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 400 }}
                   >
                     {t("sched.title")}
                   </div>
                   <button
                     type="button"
                     aria-label={t("sched.close")}
-                    className="-mt-1 text-2xl leading-none text-[#9BA6AF] hover:text-[#5A6972]"
+                    className="-mt-1 inline-flex min-h-11 min-w-11 items-center justify-center text-2xl leading-none text-[#9BA6AF] hover:text-[#5A6972]"
                     onClick={() => setSchedOpen(false)}
                   >
                     ×
@@ -2154,7 +2145,7 @@ export default function PreppyLuxuryWidget() {
                     <a
                       href={bookingMailto}
                       onClick={() => safeTrack("fallback_email_click")}
-                      className="mt-2 flex w-full items-center justify-center rounded-xl border border-[#E4C8C8] bg-white px-3 py-2 text-center font-medium text-[#9A2E2E]"
+                      className="mt-2 flex min-h-11 w-full items-center justify-center rounded-xl border border-[#E4C8C8] bg-white px-3 text-center font-medium text-[#9A2E2E]"
                     >
                       {t("sched.emailBooking")}
                     </a>
@@ -2206,7 +2197,7 @@ export default function PreppyLuxuryWidget() {
                                     setChosenSlot({ start: s.start, label: s.label });
                                   }}
                                   className={
-                                    "rounded-xl border px-3 py-2 text-[13px] transition " +
+                                    "inline-flex min-h-11 items-center rounded-xl border px-3 text-[13px] transition " +
                                     (s.afterHours
                                       ? "border-dashed border-[#C5A572] text-[#0D1B24] hover:bg-[#FDFCF9]"
                                       : "border-[#E7DED3] text-[#0D1B24] hover:border-[#C5A572]")
@@ -2300,7 +2291,7 @@ export default function PreppyLuxuryWidget() {
                     <label
                       data-building-notify
                       htmlFor="building-notify-ack"
-                      className="flex items-start gap-3 text-left text-[14px] leading-snug text-[#0D1B24]"
+                      className="flex min-h-11 items-center gap-3 text-left text-[14px] leading-snug text-[#0D1B24]"
                     >
                       <input
                         id="building-notify-ack"
@@ -2308,7 +2299,7 @@ export default function PreppyLuxuryWidget() {
                         required
                         checked={buildingNotifyAck}
                         onChange={(event) => setBuildingNotifyAck(event.target.checked)}
-                        className="mt-1 h-4 w-4 accent-[#103845]"
+                        className="h-11 w-11 shrink-0 accent-[#103845]"
                       />
                       <span>{BUILDING_ACCESS_COPY[lang].notify}</span>
                     </label>
