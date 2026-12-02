@@ -1,5 +1,41 @@
 const NOTICE_MS = 24 * 60 * 60 * 1000;
 const LATEST_MINUTE = 16 * 60;
+const HOLIDAY_YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Inclusive America/New_York calendar dates when no visit can be booked. */
+export const HOLIDAY_BLACKOUT_RANGES = [{ start: "2026-12-22", end: "2027-01-01" }] as const;
+
+export function isHolidayBlackoutDate(ymd: string): boolean {
+  if (!HOLIDAY_YMD.test(ymd)) return false;
+  for (const range of HOLIDAY_BLACKOUT_RANGES) {
+    if (ymd >= range.start && ymd <= range.end) return true;
+  }
+  return false;
+}
+
+export function isHolidayBlackoutIso(startIso: string): boolean {
+  const trimmed = startIso.trim();
+  if (!trimmed) return false;
+  if (HOLIDAY_YMD.test(trimmed)) return isHolidayBlackoutDate(trimmed);
+  const startMs = Date.parse(trimmed);
+  if (!Number.isFinite(startMs)) return false;
+  const ymd = etDateString(startMs);
+  return ymd != null && isHolidayBlackoutDate(ymd);
+}
+
+function holidayBlackoutDates(): string[] {
+  const dates: string[] = [];
+  for (const range of HOLIDAY_BLACKOUT_RANGES) {
+    let cursor: string | null = range.start;
+    while (cursor && cursor <= range.end) {
+      dates.push(cursor);
+      const next = addCalendarDays(cursor, 1);
+      if (!next || next <= cursor) break;
+      cursor = next;
+    }
+  }
+  return dates;
+}
 
 type EtClock = {
   weekday: string;
@@ -41,6 +77,7 @@ export function reserveDecision(building: string, startIso: string, nowMs: numbe
 
 /**
  * A slot can be shown and booked only when all of these hold:
+ * the America/New_York calendar date is outside the holiday blackout,
  * the start is at least 24 hours after now (absolute time),
  * the America/New_York weekday is Monday through Saturday,
  * and the America/New_York clock time is 4:00 PM or earlier.
@@ -68,6 +105,7 @@ export function nextBookableSlot<T extends { start: string; label: string }>(
 export function isBookableSlot(startIso: string, nowMs: number): boolean {
   const startMs = Date.parse(startIso);
   if (!Number.isFinite(startMs)) return false;
+  if (isHolidayBlackoutIso(startIso)) return false;
   if (startMs - nowMs < NOTICE_MS) return false;
   const clock = etClock(startMs);
   if (!clock || clock.weekday === "Sun") return false;
@@ -86,8 +124,8 @@ export const STOREFRONT_HORIZON_DAYS = 14;
 /** Days shown before the visitor asks for the rest of the 14 day window. */
 export const STOREFRONT_PREVIEW_DAYS = 7;
 
-/** YYYY-MM-DD in America/New_York. Add dates here for later holidays. */
-export const STOREFRONT_EXCLUDED_DATES = ["2026-11-26", "2026-12-25", "2027-01-01"] as const;
+/** YYYY-MM-DD in America/New_York. Thanksgiving stays, and the holiday blackout is shared. */
+export const STOREFRONT_EXCLUDED_DATES = ["2026-11-26", ...holidayBlackoutDates()] as const;
 
 const STOREFRONT_EXCLUDED = new Set<string>(STOREFRONT_EXCLUDED_DATES);
 

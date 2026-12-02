@@ -260,6 +260,80 @@ const unconfirmedTitle =
   "";
 check(unconfirmedTitle.startsWith("UNCONFIRMED Widget booking NO-ID"), "a failed Apps Script booking is marked unconfirmed");
 
+const christmasStart = "2026-12-25T15:00:00.000Z";
+const jan2Start = "2027-01-02T13:00:00.000Z";
+let blackoutWrites = 0;
+let blackoutFetches = 0;
+const blackout = await handleJobberBooking(
+  bookingRequest({ ...lead, start: christmasStart, slot: "Fri Dec 25, 10:00 AM" }),
+  {
+    env: { ...enabledEnv, JOBBER_BOOKING_WRITE_ENABLED: "true" },
+    fetch: async () => {
+      blackoutFetches += 1;
+      throw new Error("blackout must not sync");
+    },
+    writeClient: {
+      write: async () => {
+        blackoutWrites += 1;
+      },
+    },
+    log: () => {},
+  }
+);
+const blackoutBody = (await blackout.json()) as { ok?: boolean; synced?: boolean; reason?: string };
+check(blackout.status === 400, "a Christmas booking is rejected with 400");
+check(blackoutBody.synced === false && blackoutBody.ok === false, "a Christmas booking is not synced");
+check(blackoutBody.reason === "closed", "a Christmas booking closes");
+check(blackoutWrites === 0 && blackoutFetches === 0, "a Christmas booking never reaches Jobber");
+
+for (const field of [
+  ["slotStart", "2026-12-22T15:00:00.000Z"],
+  ["startIso", "2026-12-31T15:00:00.000Z"],
+  ["date", "2027-01-01"],
+  ["scheduledStart", "2026-12-28T16:00:00.000Z"],
+] as const) {
+  const payload = { ...lead, start: jan2Start, [field[0]]: field[1] };
+  let fetches = 0;
+  const response = await handleJobberBooking(bookingRequest(payload), {
+    env: enabledEnv,
+    fetch: async () => {
+      fetches += 1;
+      throw new Error("blackout field must not sync");
+    },
+    log: () => {},
+  });
+  const body = (await response.json()) as { reason?: string; synced?: boolean };
+  check(response.status === 400 && body.reason === "closed" && body.synced === false, `${field[0]} in the blackout is rejected`);
+  check(fetches === 0, `${field[0]} in the blackout does not call Jobber`);
+}
+
+const eveningBefore = await run(
+  bookingRequest({ ...lead, start: "2026-12-22T00:00:00.000Z", slot: "Mon Dec 21, 7:00 PM" }),
+  enabledEnv,
+  happyFetch([])
+);
+check(
+  eveningBefore.response.status === 200 && eveningBefore.body.synced === true,
+  "7:00 PM ET on Dec 21 is accepted even though UTC is Dec 22"
+);
+
+const jan2Calls: Call[] = [];
+const jan2 = await run(
+  bookingRequest({ ...lead, start: jan2Start, slot: "Sat Jan 2, 8:00 AM", date: "not-a-date" }),
+  enabledEnv,
+  happyFetch(jan2Calls)
+);
+check(jan2.response.status === 200 && jan2.body.synced === true, "Jan 2 2027 is accepted");
+check(jan2Calls.some((call) => classify(call) === "requestCreate"), "Jan 2 2027 still syncs to Jobber");
+
+const missingStart = { ...lead } as { start?: string };
+delete missingStart.start;
+const missing = await run(bookingRequest(missingStart), {}, disabledFetch);
+check(missing.response.status === 202 && missing.body.reason === "disabled", "a missing start stays on the existing path");
+
+const unparseable = await run(bookingRequest({ ...lead, start: "not-a-time", date: "" }), {}, disabledFetch);
+check(unparseable.response.status === 202 && unparseable.body.reason === "disabled", "an unparseable start stays on the existing path");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
