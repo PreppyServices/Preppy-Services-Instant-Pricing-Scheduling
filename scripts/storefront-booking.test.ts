@@ -52,9 +52,9 @@ const tiny = STOREFRONT_TIER_LIST[0];
 check(tiny.id === "tiny" && tiny.monthly === 240, "tiny tier is $240");
 const params = booked("tiny");
 const summary =
-  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront, Single entry or small boutique front. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
-const tinyPlan = `Tiny storefront, $240 a month, ${STOREFRONT_VISIT_MIX}`;
-const tinyService = "Panther Coffee · Tiny storefront $240 · Flag to Geoffrey for Jobber";
+  "STOREFRONT REQUEST. Flag to Geoffrey for Jobber. Business: Panther Coffee. Type: Cafe. Address: 2390 NW 2nd Ave. Size: Tiny storefront near an existing account, Near an existing Preppy account. Price: $240 a month. Slot: Tue, Nov 24, 8:00 AM. Contact: Alex TEST, alex.TEST@example.com, 3055550199.";
+const tinyPlan = `Tiny storefront near an existing account, $240 a month, ${STOREFRONT_VISIT_MIX}`;
+const tinyService = "Panther Coffee · Tiny storefront near an existing account $240 · Flag to Geoffrey for Jobber";
 
 const expected: Record<string, string> = {
   mode: "book",
@@ -142,8 +142,10 @@ for (const tier of STOREFRONT_TIER_LIST) {
   check(service === storefrontServiceTitle("Panther Coffee", tier), `${tier.id} service line`);
   check(notes.includes(sizeNote(tier)), `${tier.id} notes carry the size`);
   check(plan.includes(STOREFRONT_VISIT_MIX), `${tier.id} plan keeps the visit mix`);
-  check(STOREFRONT_VISIT_MIX === "4 weekly exterior visits and 1 interior visit per month", "visit mix states both visit types");
-  check(!plan.includes("3 exterior"), `${tier.id} plan does not use the old exterior split`);
+  check(
+    STOREFRONT_VISIT_MIX === "4 visits a month, 3 exterior only and 1 inside and out",
+    "visit mix states both visit types"
+  );
   check(!/200\s*meters?/i.test(`${plan} ${notes}`), `${tier.id} booking text has no 200 meter rule`);
   check(!/every visit/i.test(`${plan} ${service} ${notes}`), `${tier.id} does not say every visit`);
   check(!plan.includes("20%"), `${tier.id} plan has no discount`);
@@ -172,18 +174,18 @@ check(
 );
 const far = booked("tinyfar");
 check(
-  far.get("plan") === `Small storefront, $360 a month, ${STOREFRONT_VISIT_MIX}`,
-  "small plan line is exact"
+  far.get("plan") === `Tiny storefront farther away, $360 a month, ${STOREFRONT_VISIT_MIX}`,
+  "far tiny plan line is exact"
 );
 check(
-  far.get("service") === "Panther Coffee · Small storefront $360 · Flag to Geoffrey for Jobber",
-  "small service line is exact"
+  far.get("service") === "Panther Coffee · Tiny storefront farther away $360 · Flag to Geoffrey for Jobber",
+  "far tiny service line is exact"
 );
 check(
   (far.get("notes") || "").includes(
-    "Size: Small storefront, Standard single storefront. Price: $360 a month."
+    "Size: Tiny storefront farther away, Farther from an existing Preppy account. Price: $360 a month."
   ),
-  "small notes carry the glass size and $360"
+  "far tiny notes carry the distance and $360"
 );
 check(!(far.get("plan") || "").includes("$240"), "far tiny plan is not the near price");
 check(!(far.get("service") || "").includes("$240"), "far tiny service is not the near price");
@@ -194,12 +196,11 @@ check(!(params.get("notes") || "").includes("$360"), "near tiny notes are not th
 check(!(params.get("plan") || "").includes("$360"), "near tiny plan is not the far price");
 const large = booked("large");
 check(
-  large.get("plan") === `Large storefront or flagship, $600 a month, ${STOREFRONT_VISIT_MIX}`,
+  large.get("plan") === `Large storefront, $600 a month, ${STOREFRONT_VISIT_MIX}`,
   "large plan line is exact"
 );
 check(
-  large.get("service") ===
-    "Panther Coffee · Large storefront or flagship $600 · Flag to Geoffrey for Jobber",
+  large.get("service") === "Panther Coffee · Large storefront $600 · Flag to Geoffrey for Jobber",
   "large service line is exact"
 );
 const walkby = booked("walkby");

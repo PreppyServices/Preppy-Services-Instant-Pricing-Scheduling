@@ -13,42 +13,45 @@ export const STOREFRONT_PHOTO_NOTE =
   "Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier.";
 
 export const STOREFRONT_DESCRIPTION =
-  "Monthly storefront glass cleaning in Miami. A single entry or small boutique front is $240 a month. A standard single storefront is $360 a month. A wide storefront or double bay is $400 a month, and a corner storefront or multi bay frontage is $600 a month. Each monthly price includes 4 weekly exterior visits and 1 interior visit per month. The first visit is always interior and exterior. After that, weekly exterior visits happen overnight on the schedule you prefer. Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier. Larger or unclear sizes are priced after a walk by.";
+  "Monthly Miami storefront glass plans at $240, $360, $400 and $600. Four visits a month, 3 exterior only and 1 inside and out. No storefront discounts.";
+
+export const STOREFRONT_PLAN_FACTS =
+  "Tiny storefronts, under about 22 ft of glass, are $240 a month within about 200 meters of an existing Preppy account, or $360 a month farther away. Medium is $400 a month, and Large is $600 a month. Every plan is 4 visits a month, 3 exterior only and 1 inside and out. Storefront plans do not include a first service or holiday discount.";
 
 export const STOREFRONT_CANONICAL = "https://quote.preppyservices.com/storefront";
 
 export const STOREFRONT_VISIT_MIX =
-  "4 weekly exterior visits and 1 interior visit per month";
+  "4 visits a month, 3 exterior only and 1 inside and out";
 
 export const STOREFRONT_CARD_VISITS =
-  "4 weekly exterior visits, 1 interior visit per month";
+  "4 visits a month, 3 exterior only and 1 inside and out";
 
 export const STOREFRONT_TIERS = {
   tiny: {
     id: "tiny",
-    name: "Tiny storefront",
-    detail: "Single entry or small boutique front",
+    name: "Tiny storefront near an existing account",
+    detail: "Near an existing Preppy account",
     priceLabel: "$240 a month",
     monthly: 240,
   },
   tinyfar: {
     id: "tinyfar",
-    name: "Small storefront",
-    detail: "Standard single storefront",
+    name: "Tiny storefront farther away",
+    detail: "Farther from an existing Preppy account",
     priceLabel: "$360 a month",
     monthly: 360,
   },
   medium: {
     id: "medium",
     name: "Medium storefront",
-    detail: "Wide storefront or double bay",
+    detail: "Medium storefront",
     priceLabel: "$400 a month",
     monthly: 400,
   },
   large: {
     id: "large",
-    name: "Large storefront or flagship",
-    detail: "Corner storefront or multi bay frontage",
+    name: "Large storefront",
+    detail: "Large storefront",
     priceLabel: "$600 a month",
     monthly: 600,
   },
@@ -97,6 +100,7 @@ export const STOREFRONT_COPY = {
   subtitle: "Monthly glass cleaning for your shop.",
   headline: "Storefront Glass Maintenance Plan",
   callout: STOREFRONT_VISIT_MIX,
+  planFacts: STOREFRONT_PLAN_FACTS,
   photoNote: STOREFRONT_PHOTO_NOTE,
   cardVisits: STOREFRONT_CARD_VISITS,
   walkbyCard: "Walk by quote",
@@ -108,8 +112,8 @@ export const STOREFRONT_COPY = {
   insured: "Certificate of insurance on request.",
   firstVisit: "First visit",
   slotHint: "Choose the day for your first visit. Morning times, Monday to Saturday.",
-  firstVisitMix: "The first visit is always interior and exterior.",
-  ongoingVisits: "After that, weekly exterior visits happen overnight on the schedule you prefer.",
+  firstVisitMix: "Every plan is 4 visits a month, 3 exterior only and 1 inside and out.",
+  ongoingVisits: "Storefront plans do not include a first service or holiday discount.",
   noSlots: "No morning is open in the next 14 days. Email us and we will place you.",
   retry: "Try again",
   moreTimes: "More times",
@@ -138,21 +142,23 @@ export const STOREFRONT_COPY_ES = {
   title: "Vidrio de storefront",
   subtitle: "Limpieza mensual de vidrio para su local.",
   headline: "Plan de mantenimiento de vidrio de storefront",
-  callout: "4 visitas exteriores semanales y 1 visita interior al mes",
+  callout: "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
+  planFacts:
+    "Los storefronts mini, de menos de unos 22 ft de vidrio, son $240 al mes a unos 200 metros de una cuenta Preppy existente, o $360 al mes más lejos. El mediano es $400 al mes, y el grande es $600 al mes. Cada plan es 4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera. Los planes de storefront no incluyen un descuento de primer servicio ni de temporada.",
   photoNote:
     "¿No está seguro del tamaño? Envíe una foto rápida cuando nos escriba y confirmaremos su nivel exacto.",
-  cardVisits: "4 visitas exteriores semanales, 1 visita interior al mes",
+  cardVisits: "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
   walkbyCard: "Precio con una visita",
   addDetails: "Agregar detalles",
   photoAlt: "Fachada de vidrio con palmeras y torres reflejadas en los cristales.",
   businessTypeLabel: "Tipo de negocio",
   sizeLabel: "Tamaño del storefront",
-  visitMix: "4 visitas exteriores semanales y 1 visita interior al mes",
+  visitMix: "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
   insured: "Certificado de seguro a petición.",
   firstVisit: "Primera visita",
   slotHint: "Elija el día de su primera visita. Horarios de la mañana, de lunes a sábado.",
-  firstVisitMix: "La primera visita siempre es interior y exterior.",
-  ongoingVisits: "Después, las visitas exteriores semanales son de noche, en el horario que usted prefiera.",
+  firstVisitMix: "Cada plan es 4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera.",
+  ongoingVisits: "Los planes de storefront no incluyen un descuento de primer servicio ni de temporada.",
   noSlots: "No hay ninguna mañana libre en los próximos 14 días. Escríbanos y lo acomodamos.",
   retry: "Intentar de nuevo",
   moreTimes: "Más horarios",
@@ -196,9 +202,9 @@ export function storefrontCardName(id: StorefrontTierId, lang: PublicLang = "en"
   if (lang === "es") {
     switch (id) {
       case "tiny":
-        return "Mini";
+        return "Mini, cerca";
       case "tinyfar":
-        return "Pequeño";
+        return "Mini, más lejos";
       case "medium":
         return "Mediano";
       case "large":
@@ -213,9 +219,9 @@ export function storefrontCardName(id: StorefrontTierId, lang: PublicLang = "en"
   }
   switch (id) {
     case "tiny":
-      return "Tiny";
+      return "Tiny, near";
     case "tinyfar":
-      return "Small";
+      return "Tiny, farther";
     case "medium":
       return "Medium";
     case "large":
@@ -246,13 +252,13 @@ export function storefrontTierDetail(tier: StorefrontTier, lang: PublicLang = "e
   const id = tier.id;
   switch (id) {
     case "tiny":
-      return "Entrada sencilla o fachada pequeña de boutique";
+      return "Cerca de una cuenta Preppy existente";
     case "tinyfar":
-      return "Storefront sencillo estándar";
+      return "Más lejos de una cuenta Preppy existente";
     case "medium":
-      return "Storefront ancho o de dos vanos";
+      return "Storefront mediano";
     case "large":
-      return "Storefront de esquina o fachada de varios vanos";
+      return "Storefront grande";
     case "walkby":
       return STOREFRONT_COPY_ES.photoNote;
     default: {

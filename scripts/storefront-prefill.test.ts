@@ -145,32 +145,27 @@ check(!/\blicen[sc]ed\b/i.test(blob), "no license claim");
 check(!/workers/i.test(blob), "no workers comp claim");
 check(!/inside and outside every visit/i.test(blob), "visits are not inside and outside every time");
 check(!/inside and out every visit/i.test(blob), "visits are not inside and out every time");
-check(!blob.includes("3 exterior only"), "storefront copy does not split the month into 3 exterior visits");
-check(!/inside and out/i.test(blob), "storefront copy does not say inside and out");
-check(blob.includes("4 weekly exterior visits and 1 interior visit per month"), "the monthly price states both visit types");
-check(blob.includes("4 weekly exterior visits, 1 interior visit per month"), "each card states both visit types");
+check(blob.includes("4 visits a month, 3 exterior only and 1 inside and out"), "the monthly plan states the visit mix");
 check(blob.includes("$240 a month"), "near tiny storefront stays $240 a month");
 check(blob.includes("$360 a month"), "far tiny storefront is $360 a month");
 check(blob.includes("$400 a month"), "medium storefront is $400 a month");
 check(blob.includes("$600 a month"), "large storefront is $600 a month");
-check(!/200\s*meters?/i.test(blob), "storefront copy does not mention 200 meters");
-check(!/\b200m\b/i.test(blob), "storefront copy does not mention 200m");
-check(!/existing Preppy account/i.test(blob), "storefront copy does not mention an existing account");
+check(/200\s*meters/i.test(blob), "storefront copy explains the near and far tiny plans");
+check(!/\b200m\b/i.test(blob), "storefront copy does not abbreviate 200m");
+check(/existing Preppy account/i.test(blob), "storefront copy names an existing account");
 check(!/proximity/i.test(blob), "storefront copy does not mention proximity");
 check(blob.includes("Not sure / larger, price after a walk by"), "unclear sizes have a walk by option");
-check(blob.includes("Single entry or small boutique front"), "tiny size is a single entry or small boutique front");
-check(blob.includes("Standard single storefront"), "small size is a standard single storefront");
-check(blob.includes("Wide storefront or double bay"), "medium size is a wide storefront or double bay");
-check(blob.includes("Corner storefront or multi bay frontage"), "large size is a corner or multi bay frontage");
+check(blob.includes("Near an existing Preppy account"), "tiny size is near an existing account");
+check(blob.includes("Farther from an existing Preppy account"), "far tiny size is farther away");
+check(blob.includes("Medium storefront"), "medium size stays a medium storefront");
+check(blob.includes("Large storefront"), "large size stays a large storefront");
 check(
   blob.includes("Not sure which size? Send a quick photo when you reach out and we will confirm your exact tier."),
   "unsure sizes can send a photo to confirm the tier"
 );
 check(!blob.includes("12 ft"), "visible storefront copy has no 12 ft measurement");
-check(!blob.includes("22 ft"), "visible storefront copy has no 22 ft measurement");
+check(blob.includes("22 ft of glass"), "visible storefront copy states the tiny glass size");
 check(!blob.includes("45 ft"), "visible storefront copy has no 45 ft measurement");
-check(!/ft of glass/i.test(blob), "visible storefront copy has no footage of glass");
-check(!/\b\d+\s*ft\b/i.test(blob), "visible storefront copy has no foot measurements");
 check(!blob.includes("20%"), "storefront copy has no percent discount");
 check(!blob.includes("$192"), "near tiny storefront is not shown at a discount");
 check(!blob.includes("$288"), "far tiny storefront is not shown at a discount");
@@ -216,18 +211,18 @@ check(STOREFRONT_TIERS.tinyfar.monthly === 360, "far tiny monthly amount is 360"
 check(STOREFRONT_TIERS.medium.monthly === 400, "medium monthly amount stays 400");
 check(STOREFRONT_TIERS.large.monthly === 600, "large monthly amount stays 600");
 check(STOREFRONT_TIERS.walkby.monthly === null, "walk by has no monthly amount");
-check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "near tiny card name");
-check(storefrontCardName(STOREFRONT_TIERS.tinyfar.id) === "Small", "small card name");
+check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny, near", "near tiny card name");
+check(storefrontCardName(STOREFRONT_TIERS.tinyfar.id) === "Tiny, farther", "far tiny card name");
 check(storefrontCardName(STOREFRONT_TIERS.medium.id) === "Medium", "medium card name");
 check(storefrontCardName(STOREFRONT_TIERS.large.id) === "Large", "large card name");
 check(storefrontCardName(STOREFRONT_TIERS.walkby.id) === "Not sure", "walk by card name");
 check(
-  storefrontReserveLabel(STOREFRONT_TIERS.tiny) === "Tiny, $240 a month. Reserve my first visit",
+  storefrontReserveLabel(STOREFRONT_TIERS.tiny) === "Tiny, near, $240 a month. Reserve my first visit",
   "the near tiny reserve bar names the full price"
 );
 check(
-  storefrontReserveLabel(STOREFRONT_TIERS.tinyfar) === "Small, $360 a month. Reserve my first visit",
-  "the small reserve bar names the full price"
+  storefrontReserveLabel(STOREFRONT_TIERS.tinyfar) === "Tiny, farther, $360 a month. Reserve my first visit",
+  "the far tiny reserve bar names the full price"
 );
 check(
   storefrontReserveLabel(STOREFRONT_TIERS.medium) === "Medium, $400 a month. Reserve my first visit",
@@ -252,11 +247,11 @@ const cardCopy = [
 ].join("\n");
 check(STOREFRONT_COPY.headline === "Storefront Glass Maintenance Plan", "banner headline");
 check(
-  STOREFRONT_COPY.callout === "4 weekly exterior visits and 1 interior visit per month",
+  STOREFRONT_COPY.callout === "4 visits a month, 3 exterior only and 1 inside and out",
   "callout under the headline"
 );
 check(
-  STOREFRONT_COPY.cardVisits === "4 weekly exterior visits, 1 interior visit per month",
+  STOREFRONT_COPY.cardVisits === "4 visits a month, 3 exterior only and 1 inside and out",
   "card visit line"
 );
 check(
@@ -266,21 +261,15 @@ check(
 );
 check(STOREFRONT_TIERS.walkby.detail === STOREFRONT_COPY.photoNote, "the walk by card carries the photo note");
 check(
-  STOREFRONT_TIERS.tiny.detail === "Single entry or small boutique front",
-  "tiny size is a single entry or small boutique front"
+  STOREFRONT_TIERS.tiny.detail === "Near an existing Preppy account",
+  "tiny size is near an existing account"
 );
 check(
-  STOREFRONT_TIERS.tinyfar.detail === "Standard single storefront",
-  "small size is a standard single storefront"
+  STOREFRONT_TIERS.tinyfar.detail === "Farther from an existing Preppy account",
+  "far tiny size is farther away"
 );
-check(
-  STOREFRONT_TIERS.medium.detail === "Wide storefront or double bay",
-  "medium size is a wide storefront or double bay"
-);
-check(
-  STOREFRONT_TIERS.large.detail === "Corner storefront or multi bay frontage",
-  "large size is a corner or multi bay frontage"
-);
+check(STOREFRONT_TIERS.medium.detail === "Medium storefront", "medium size stays a medium storefront");
+check(STOREFRONT_TIERS.large.detail === "Large storefront", "large size stays a large storefront");
 check(!("distance" in STOREFRONT_TIERS.tiny), "tiny tier has no proximity field");
 check(!("distance" in STOREFRONT_TIERS.tinyfar), "small tier has no proximity field");
 check(!cardCopy.includes("20%"), "card text has no percent discount");
@@ -302,8 +291,9 @@ check(!booking.includes("STOREFRONT_COPY.visitLine"), "the page does not render 
 check(booking.includes("storefrontTierDetail(tier, lang)"), "the cards render the size in the active language");
 check(booking.includes("{STOREFRONT_COPY.photoNote}"), "the page renders the photo note under the tiers");
 check(booking.includes("data-storefront-photo-note"), "the photo note sits under the tier cards");
-check(booking.includes("{STOREFRONT_COPY.firstVisitMix}"), "booking says the first visit is interior and exterior");
-check(booking.includes("{STOREFRONT_COPY.ongoingVisits}"), "booking says later exterior visits happen overnight");
+check(booking.includes("{STOREFRONT_COPY.firstVisitMix}"), "booking states the monthly visit mix");
+check(booking.includes("{STOREFRONT_COPY.ongoingVisits}"), "booking states that storefront plans are not discounted");
+check(booking.includes("{STOREFRONT_COPY.planFacts}"), "the page shows the storefront plan facts");
 check(booking.includes("storefront-glass-1200.webp"), "the banner uses the storefront glass photo");
 check(booking.includes("storefront-glass-1200.jpg"), "the banner keeps a jpeg fallback");
 check(!booking.includes("Loading mornings"), "the loading mornings text is gone");
@@ -333,17 +323,15 @@ const storefrontSurface = [
   booking,
   readFileSync(join(process.cwd(), "app/storefront/page.tsx"), "utf8"),
 ].join("\n");
-check(!storefrontSurface.includes("3 exterior only"), "storefront files drop the old exterior split");
-check(!storefrontSurface.includes("inside and out"), "storefront files drop inside and out");
-check(!/200\s*meters?/i.test(storefrontSurface), "storefront files drop 200 meters");
-check(!/\b200m\b/i.test(storefrontSurface), "storefront files drop 200m");
-check(!/existing Preppy account/i.test(storefrontSurface), "storefront files drop existing account proximity");
+check(storefrontSurface.includes("3 exterior only"), "storefront files state the exterior visits");
+check(storefrontSurface.includes("inside and out"), "storefront files state the inside and out visit");
+check(/200\s*meters/i.test(storefrontSurface), "storefront files explain near and far");
+check(!/\b200m\b/i.test(storefrontSurface), "storefront files do not abbreviate 200m");
+check(/existing Preppy account/i.test(storefrontSurface), "storefront files name an existing account");
 check(!storefrontSurface.includes("Trusted, careful glass and home care"), "storefront files drop the care line");
 check(!storefrontSurface.includes("12 ft"), "storefront files have no 12 ft measurement");
-check(!storefrontSurface.includes("22 ft"), "storefront files have no 22 ft measurement");
+check(storefrontSurface.includes("22 ft of glass"), "storefront files state the tiny glass size");
 check(!storefrontSurface.includes("45 ft"), "storefront files have no 45 ft measurement");
-check(!/ft of glass/i.test(storefrontSurface), "storefront files have no footage of glass");
-check(!/\b\d+\s*ft\b/i.test(storefrontSurface), "storefront files have no foot measurements");
 
 const filled = {
   tierId: "medium" as const,

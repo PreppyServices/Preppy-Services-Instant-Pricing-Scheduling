@@ -54,7 +54,7 @@ export default function BuildingAccessCard({ lang, visit, email }: BuildingAcces
     >
       <h2
         className="text-[26px] leading-tight tracking-tight text-[#0D1B24]"
-        style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 500 }}
+        style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 500 }}
       >
         {copy.title}
       </h2>

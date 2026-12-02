@@ -3,6 +3,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { Cormorant_Garamond } from "next/font/google";
 import { headers } from "next/headers";
 import { Analytics } from "@vercel/analytics/next";
 import { LanguageProvider } from "../components/LanguageProvider";
@@ -10,10 +11,19 @@ import SiteHeader from "../components/SiteHeader";
 import { businessJsonLdJson } from "../lib/businessSchema";
 import { LANG_HEADER, parsePublicLang } from "../lib/publicLang";
 
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-cormorant",
+  adjustFontFallback: true,
+});
+
 const SITE_URL = "https://quote.preppyservices.com";
-const SITE_TITLE = "Preppy Services | Balcony Glass Cleaning Price by Building";
+const SITE_TITLE = "Miami balcony glass price by unit | Preppy Services";
 const SITE_DESC =
-  "Pick your building and see your price in seconds. Miami balcony glass cleaning.";
+  "Enter your building and unit to see your Miami balcony glass price. New balcony clients get 20% off the first service through December 31.";
 const OG_IMAGE = `${SITE_URL}/og/building-picker.png`;
 const OG_ALT = "Preppy Services building picker. Pick your building, see your price.";
 
@@ -82,7 +92,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const headerList = await headers();
   const lang = parsePublicLang(headerList.get(LANG_HEADER)) ?? "en";
   return (
-    <html lang={lang}>
+    <html lang={lang} className={cormorant.variable}>
       <head>
         <link
           rel="alternate"

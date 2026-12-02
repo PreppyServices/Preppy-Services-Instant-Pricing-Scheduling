@@ -70,11 +70,11 @@ check(
   "spanish headline translates the maintenance plan"
 );
 check(
-  STOREFRONT_COPY_ES.callout === "4 visitas exteriores semanales y 1 visita interior al mes",
-  "spanish callout keeps four weekly exterior visits and one interior visit"
+  STOREFRONT_COPY_ES.callout === "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
+  "spanish callout keeps the visit mix"
 );
 check(
-  STOREFRONT_COPY_ES.cardVisits === "4 visitas exteriores semanales, 1 visita interior al mes",
+  STOREFRONT_COPY_ES.cardVisits === "4 visitas al mes, 3 solo exteriores y 1 por dentro y por fuera",
   "spanish cards keep the same visit mix"
 );
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny, "es") === "$240 al mes", "tiny stays $240");
@@ -83,14 +83,14 @@ check(storefrontCardPriceLabel(STOREFRONT_TIERS.medium, "es") === "$400 al mes",
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.large, "es") === "$600 al mes", "large stays $600");
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.tiny) === "$240 a month", "english tiny price stays");
 check(storefrontCardPriceLabel(STOREFRONT_TIERS.walkby, "es") === STOREFRONT_COPY_ES.walkbyCard, "walk by has no monthly price");
-check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny", "english card names stay");
+check(storefrontCardName(STOREFRONT_TIERS.tiny.id) === "Tiny, near", "english card names stay");
 check(storefrontTierDetail(STOREFRONT_TIERS.tiny, "en") === STOREFRONT_TIERS.tiny.detail, "english details stay");
 check(
-  storefrontTierDetail(STOREFRONT_TIERS.tiny, "es") === "Entrada sencilla o fachada pequeña de boutique",
+  storefrontTierDetail(STOREFRONT_TIERS.tiny, "es") === "Cerca de una cuenta Preppy existente",
   "tiny description is translated"
 );
 check(
-  storefrontTierDetail(STOREFRONT_TIERS.large, "es") === "Storefront de esquina o fachada de varios vanos",
+  storefrontTierDetail(STOREFRONT_TIERS.large, "es") === "Storefront grande",
   "large description is translated"
 );
 
@@ -108,8 +108,9 @@ for (const line of spanishVisible) {
   check(!/[\u002D\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/.test(withoutPhone), `spanish storefront copy has a dash: ${line}`);
 }
 const spanishBlob = spanishVisible.join("\n");
-check(!/200\s*meters?/i.test(spanishBlob), "spanish storefront copy has no 200 meters");
-check(!/\b\d+\s*ft\b/i.test(spanishBlob), "spanish storefront copy has no footage");
+check(/200\s*metros/i.test(spanishBlob), "spanish storefront copy explains the distance");
+check(spanishBlob.includes("22 ft"), "spanish storefront copy states the tiny glass size");
+check(!spanishBlob.includes("12 ft") && !spanishBlob.includes("45 ft"), "spanish storefront copy has no other footage");
 check(!/\bbonded\b|\blicen[sc]ed\b|\binsured\b/i.test(spanishBlob), "spanish storefront copy keeps the insurance wording limited");
 check(spanishBlob.includes("$240"), "spanish prices still show 240");
 check(spanishBlob.includes("$600"), "spanish prices still show 600");
