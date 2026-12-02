@@ -22,12 +22,52 @@ check(!widget.includes("Entièrement Assuré"), "French insured label still in t
 check(!widget.includes("brand.insured"), "brand.insured is still in the widget");
 check(!/text us/i.test(widget), 'production widget still contains "Text us"');
 check(!widget.includes("sms:"), "production widget still contains an sms: link");
-check(!widget.includes("$2M"), "production widget still contains $2M");
 check(!widget.includes("2M$"), "production widget still contains 2M$");
 check(!widget.includes("Text or call"), 'production widget still contains "Text or call"');
 check(!widget.includes("Escriba o llame"), 'production widget still contains "Escriba o llame"');
 check(!widget.includes("Écrivez ou appelez"), 'production widget still contains "Écrivez ou appelez"');
 check(widget.includes('href="tel:+13054140305"'), "production widget missing tel:+13054140305");
+
+const TRUST_STRIP = {
+  en: [
+    "$2M Umbrella, General Liability & Workers' Comp Insured",
+    "24 Years Serving Miami Luxury Buildings & Local Museums",
+    "Building COIs Ready",
+  ],
+  es: [
+    "Cobertura de $2M Umbrella, Responsabilidad Civil y Compensación Laboral",
+    "24 Años Sirviendo Edificios de Lujo y Museos Locales en Miami",
+    "COIs Listos para Su Edificio",
+  ],
+  fr: [
+    "$2M Umbrella, responsabilité civile et accidents du travail assurés",
+    "24 ans au service des immeubles de luxe et des musées locaux de Miami",
+    "COIs prêts pour votre immeuble",
+  ],
+} as const;
+
+const trustDash = /[\u002D\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/;
+for (const [lang, lines] of Object.entries(TRUST_STRIP)) {
+  check(lines.length === 3, `${lang} trust strip should have 3 lines`);
+  for (const line of lines) {
+    check(widget.includes(`"${line}"`), `${lang} trust strip missing ${JSON.stringify(line)}`);
+    check(!trustDash.test(line), `trust strip has a hyphen or dash: ${JSON.stringify(line)}`);
+    check(!/[·•–—]/.test(line), `trust strip copy contains a separator glyph: ${JSON.stringify(line)}`);
+  }
+}
+
+function withoutTrustStrip(text: string): string {
+  let next = text;
+  for (const lines of Object.values(TRUST_STRIP)) {
+    for (const line of lines) next = next.split(line).join("");
+  }
+  return next;
+}
+
+check(
+  !withoutTrustStrip(widget).includes("$2M"),
+  "production widget still contains $2M outside the trust strip"
+);
 
 const callLabels = [...widget.matchAll(/"price\.call": "([^"]*)"/g)].map((match) => match[1]);
 check(callLabels.length === 3, `expected English, Spanish, and French call copy, found ${callLabels.length}`);
@@ -143,7 +183,8 @@ for (const dirName of ["app", "components"]) {
     const text = readFileSync(file, "utf8");
     const rel = relative(root, file);
     for (const token of bannedTokens) {
-      check(!text.includes(token), `${rel} contains ${JSON.stringify(token)}`);
+      const haystack = token === "$2M" ? withoutTrustStrip(text) : text;
+      check(!haystack.includes(token), `${rel} contains ${JSON.stringify(token)}`);
     }
   }
 }
