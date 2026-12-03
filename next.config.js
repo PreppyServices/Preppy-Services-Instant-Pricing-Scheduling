@@ -1,3 +1,10 @@
+const { spawnSync } = require("node:child_process");
+
+const quoteEnv = spawnSync(process.execPath, ["scripts/check-prod-env.mjs"], { stdio: "inherit" });
+if (quoteEnv.status !== 0) {
+  throw new Error("Production quote storage env check failed.");
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Link-preview crawlers (iMessage, RCS, Android) do not run JavaScript.

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { showFallbackHolidayNote } from "../lib/fallbackQuoteCopy";
 
 const PHONE = "305-414-0305";
 const SITE = "quote.preppyservices.com";
@@ -43,7 +44,11 @@ test("submitting the fallback form saves the lead before confirming", async ({ p
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText(PHONE);
   await expect(confirmation).toContainText(SITE);
-  await expect(confirmation).toContainText("January 2");
+  if (showFallbackHolidayNote(Date.now())) {
+    await expect(confirmation).toContainText("January 2");
+  } else {
+    await expect(confirmation).not.toContainText("January 2");
+  }
   await expect(confirmation).not.toContainText("\u2014");
   await expect(confirmation).not.toContainText("\u2013");
 });
@@ -99,7 +104,11 @@ test("a failed photo upload leaves the saved confirmation in place", async ({ pa
   }
   await expect(confirmation).toContainText(PHONE);
   await expect(confirmation).toContainText(SITE);
-  await expect(confirmation).toContainText("January 2");
+  if (showFallbackHolidayNote(Date.now())) {
+    await expect(confirmation).toContainText("January 2");
+  } else {
+    await expect(confirmation).not.toContainText("January 2");
+  }
   await expect(page.locator("[data-fallback-photo-note]")).toContainText(PHONE);
   await expect(confirmation).toBeVisible();
 });

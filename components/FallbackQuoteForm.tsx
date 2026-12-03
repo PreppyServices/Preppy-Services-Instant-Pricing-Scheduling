@@ -7,6 +7,7 @@ import {
   FALLBACK_CADENCES,
   FALLBACK_MAX_PHOTO_BYTES,
   FALLBACK_MAX_PHOTOS,
+  FALLBACK_PHONE_TEL,
   FALLBACK_SERVICE_TYPES,
   fallbackContactKind,
   fallbackCopy,
@@ -19,7 +20,7 @@ import {
 } from "../lib/fallbackQuoteCopy";
 import type { PublicLang } from "../lib/publicLang";
 
-type ClientReason = "property" | "contact" | "service" | "cadence" | "photos" | "save";
+type ClientReason = "property" | "contact" | "service" | "cadence" | "photos" | "save" | "rate";
 
 type FallbackQuoteFormProps = {
   lang: PublicLang;
@@ -44,6 +45,8 @@ function errorText(reason: ClientReason, copy: FallbackCopy): string {
       return copy.errPhotos;
     case "save":
       return copy.errSave;
+    case "rate":
+      return copy.errRate;
     default: {
       const neverReason: never = reason;
       return neverReason;
@@ -58,7 +61,8 @@ function mimeForFile(file: File): FallbackPhotoMime | null {
   if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
   if (name.endsWith(".png")) return "image/png";
   if (name.endsWith(".webp")) return "image/webp";
-  if (name.endsWith(".heic") || name.endsWith(".heif")) return "image/heic";
+  if (name.endsWith(".heif")) return "image/heif";
+  if (name.endsWith(".heic")) return "image/heic";
   return null;
 }
 
@@ -85,11 +89,28 @@ export default function FallbackQuoteForm({
   const [cadence, setCadence] = useState<FallbackCadence | "">("");
   const [contact, setContact] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [website, setWebsite] = useState("");
+  const [available, setAvailable] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<"editing" | "saving" | "saved">("editing");
   const [error, setError] = useState<ClientReason | null>(null);
   const [photoNote, setPhotoNote] = useState(false);
   const propertyTouched = useRef(false);
   const unitTouched = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/quote-request")
+      .then((response) => response.json())
+      .then((data: { available?: boolean }) => {
+        if (!cancelled) setAvailable(data.available !== false);
+      })
+      .catch(() => {
+        if (!cancelled) setAvailable(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (propertyTouched.current) return;
@@ -147,7 +168,19 @@ export default function FallbackQuoteForm({
         failed = true;
       }
     }
-    if (failed) setPhotoNote(true);
+    if (failed) {
+      try {
+        await fetch("/api/quote-request/photo-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId }),
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch {
+        // The saved confirmation stays either way.
+      }
+      setPhotoNote(true);
+    }
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -186,13 +219,25 @@ export default function FallbackQuoteForm({
           unit_number: unit.trim(),
           cadence,
           contact_value: contact.trim(),
+          has_photos: pending.length > 0,
+          website,
           lang,
           source_path: window.location.pathname,
           utm,
         }),
         signal: AbortSignal.timeout(15000),
       });
-      const data = (await response.json().catch(() => null)) as { ok?: boolean; id?: string } | null;
+      const data = (await response.json().catch(() => null)) as { ok?: boolean; id?: string; reason?: string } | null;
+      if (response.status === 503 && data?.reason === "storage_unconfigured") {
+        setAvailable(false);
+        setPhase("editing");
+        return;
+      }
+      if (response.status === 429) {
+        setPhase("editing");
+        setError("rate");
+        return;
+      }
       if (!response.ok || !data?.ok || typeof data.id !== "string") {
         setPhase("editing");
         setError("save");
@@ -216,6 +261,19 @@ export default function FallbackQuoteForm({
         ? "border-[#0F7C82] bg-white text-[#0D1B24] shadow-[0_6px_20px_rgba(15,124,130,0.12)]"
         : "border-[#E6DED4] bg-[#FBFAF8] text-[#4A5A64] hover:border-[#D8CEBF]"
     }`;
+
+  if (available !== true) {
+    if (available === false) {
+      return (
+        <p data-fallback-unavailable="true" className="text-[15px] font-medium leading-relaxed text-[#0D1B24]">
+          <a href={FALLBACK_PHONE_TEL} className="underline decoration-[#B7D6D4] underline-offset-4">
+            {copy.unavailable}
+          </a>
+        </p>
+      );
+    }
+    return <div data-fallback-quote="pending" />;
+  }
 
   return (
     <div data-fallback-quote="true">
@@ -243,6 +301,16 @@ export default function FallbackQuoteForm({
             </div>
           ) : (
             <div className="space-y-4">
+              <label className="sr-only" aria-hidden="true">
+                Website
+                <input
+                  name="website"
+                  value={website}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  onChange={(event) => setWebsite(event.target.value)}
+                />
+              </label>
               <div className="text-[15px] font-semibold text-[#0D1B24]">{copy.title}</div>
               <fieldset>
                 <legend className="mb-2 text-[12px] uppercase tracking-[0.22em] text-[#5A6972]">{copy.serviceLabel}</legend>
@@ -326,7 +394,7 @@ export default function FallbackQuoteForm({
                 <input
                   data-fallback-photos="true"
                   type="file"
-                  accept="image/*"
+                  accept="image/*,image/heic,image/heif,.heic,.heif"
                   multiple
                   onChange={onPhotos}
                   className="block w-full text-[13px] text-[#4A5A64] file:mr-3 file:rounded-full file:border file:border-[#E6DED4] file:bg-white file:px-3 file:py-2 file:text-[13px] file:font-medium file:text-[#0D1B24]"

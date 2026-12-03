@@ -2,17 +2,20 @@
  * Fallback quote requests: validate, dedupe, cap Grok wakes, flag stuck
  * pending_sync rows, and refuse unsafe photo uploads.
  */
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fallbackCopy } from "../lib/fallbackQuoteCopy.ts";
+import { fallbackCopy, showFallbackHolidayNote } from "../lib/fallbackQuoteCopy.ts";
 import {
   buildDedupeKey,
   createQuoteRequestMemory,
   DAILY_WAKE_CAP,
   findStuckPendingSyncs,
+  handleQuoteAvailability,
+  handleQuotePhotoStatus,
   handleQuoteRequest,
   handleQuoteUploadUrl,
   parsePhotoUpload,
@@ -53,9 +56,10 @@ function validBody(overrides: Record<string, unknown> = {}) {
 function quoteRequest(
   body: unknown,
   origin = "https://quote.preppyservices.com",
-  url = "https://quote.preppyservices.com/api/quote-request"
+  url = "https://quote.preppyservices.com/api/quote-request",
+  extraHeaders: Record<string, string> = {}
 ) {
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers({ "Content-Type": "application/json", ...extraHeaders });
   if (origin) headers.set("Origin", origin);
   return new Request(url, { method: "POST", headers, body: JSON.stringify(body) });
 }
@@ -94,6 +98,10 @@ async function submit(
     syncStatus?: string;
     storageMode?: string;
     photoUploadAvailable?: boolean;
+    similarLeadFlag?: boolean;
+    relatedRequestId?: string | null;
+    notificationStatus?: string;
+    photoStatus?: string;
     reason?: string;
   };
   return { response, payload, calls };
@@ -182,7 +190,6 @@ check(dedupeCalls.length === 1, "deduped retry does not wake again");
 check(!dedupeLog.join("\n").includes(PHONE), "dedupe logs omit the phone");
 
 const keyA = buildDedupeKey({
-  serviceType: "Balcony glass",
   property: "ZZZ Unlisted Tower",
   unit: "12B",
   contact: "(305) 555-0199",
@@ -190,7 +197,6 @@ const keyA = buildDedupeKey({
   day: "2026-07-16",
 });
 const keyB = buildDedupeKey({
-  serviceType: "Balcony glass",
   property: "  zzz   unlisted tower ",
   unit: "12b",
   contact: "3055550199",
@@ -198,13 +204,20 @@ const keyB = buildDedupeKey({
   day: "2026-07-16",
 });
 const keyC = buildDedupeKey({
-  serviceType: "Balcony glass",
   property: "ZZZ Unlisted Tower",
   unit: "12B",
   contact: "3055550199",
   contactKind: "phone",
   day: "2026-07-17",
 });
+const keyUnit = buildDedupeKey({
+  property: "ZZZ Unlisted Tower",
+  unit: "14C",
+  contact: "3055550199",
+  contactKind: "phone",
+  day: "2026-07-16",
+});
+check(keyA !== keyUnit, "a different unit is not the same dedupe key");
 check(keyA === keyB && keyA.length === 64, "dedupe key is deterministic");
 check(keyA !== keyC, "dedupe key changes on the next ET day");
 
@@ -320,8 +333,10 @@ const oversized = parsePhotoUpload({ requestId, filename: "a.jpg", mime: "image/
 check(oversized.ok === false && oversized.reason === "size", "files over 10MB are rejected");
 const sized = parsePhotoUpload({ requestId, filename: "a.jpg", mime: "image/jpeg", size: maxBytes });
 check(sized.ok === true, "a 10MB jpeg is accepted");
-const heif = parsePhotoUpload({ requestId, filename: "scan.heif", mime: "image/heic", size: 100 });
-check(heif.ok === true, "a heif filename can use the heic mime");
+const heif = parsePhotoUpload({ requestId, filename: "scan.heif", mime: "image/heif", size: 100 });
+check(heif.ok === true, "a heif file is accepted as-is");
+const heic = parsePhotoUpload({ requestId, filename: "scan.heic", mime: "image/heic", size: 100 });
+check(heic.ok === true, "a heic file is accepted as-is");
 
 const traversalCalls: string[] = [];
 const traversal = await handleQuoteUploadUrl(
@@ -379,18 +394,36 @@ check(!signedUrl.includes(".."), "the storage path cannot traverse");
 check(!signedText.includes(SECRET), "the signed URL response does not include the service role key");
 check(signedBody.token === "upload-token", "the browser receives only the upload token");
 
+const inSeason = Date.parse("2026-12-03T16:00:00.000Z");
+const outOfSeason = Date.parse("2026-07-16T16:00:00.000Z");
 const dash = /[\u2013\u2014]/;
+check(showFallbackHolidayNote(inSeason), "December 3 shows the holiday note");
+check(showFallbackHolidayNote(Date.parse("2026-12-01T16:00:00.000Z")), "December 1 shows the holiday note");
+check(showFallbackHolidayNote(Date.parse("2027-01-01T16:00:00.000Z")), "January 1 shows the holiday note");
+check(!showFallbackHolidayNote(outOfSeason), "July hides the holiday note");
+check(!showFallbackHolidayNote(Date.parse("2026-11-30T16:00:00.000Z")), "November 30 hides the holiday note");
+check(!showFallbackHolidayNote(Date.parse("2027-01-02T16:00:00.000Z")), "January 2 hides the holiday note");
 for (const lang of ["en", "es"] as const) {
-  const text = fallbackCopy(lang).confirmation;
-  check(!dash.test(text), `${lang} confirmation contains a dash`);
-  check(text.includes("305-414-0305"), `${lang} confirmation cites the phone`);
-  check(text.includes("quote.preppyservices.com"), `${lang} confirmation cites the quote site`);
-  check(text.includes("January 2"), `${lang} confirmation cites January 2`);
+  const winter = fallbackCopy(lang, inSeason);
+  const summer = fallbackCopy(lang, outOfSeason);
+  check(winter.confirmation.includes("305-414-0305"), `${lang} confirmation cites the phone`);
+  check(winter.confirmation.includes("quote.preppyservices.com"), `${lang} confirmation cites the quote site`);
+  check(winter.confirmation.includes("January 2"), `${lang} winter confirmation cites January 2`);
+  check(!summer.confirmation.includes("January 2"), `${lang} summer confirmation omits the blackout`);
+  check(!summer.confirmation.toLowerCase().includes("holiday") && !summer.confirmation.toLowerCase().includes("fiestas"), `${lang} summer confirmation omits the holiday label`);
+  for (const [key, value] of Object.entries(winter)) {
+    let stripped = value.split("305-414-0305").join("");
+    stripped = stripped.replace(/https?:\/\/\S+/g, "");
+    stripped = stripped.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "");
+    check(!dash.test(value), `${lang} ${key} contains an em or en dash`);
+    check(!stripped.includes("--"), `${lang} ${key} contains a double hyphen`);
+    check(!stripped.includes("-"), `${lang} ${key} contains a hyphen outside the phone, a URL, or an email`);
+  }
 }
 check(
-  fallbackCopy("en").confirmation ===
+  fallbackCopy("en", inSeason).confirmation ===
     "We received your quote request. Our team will review your details and follow up with your custom quote shortly. For immediate help, call or text 305-414-0305 or visit quote.preppyservices.com. Holiday note: we are closed December 22 through January 1, with service resuming January 2.",
-  "English confirmation matches the approved sentence"
+  "English winter confirmation matches the approved sentence"
 );
 
 const copyFile = readFileSync(join(root, "lib/fallbackQuoteCopy.ts"), "utf8");
@@ -400,6 +433,161 @@ check(!dash.test(copyFile) && !dash.test(formFile), "fallback copy has no em or 
 check(formFile.includes("fallbackCopy("), "the form renders the shared confirmation copy");
 check(widgetFile.includes("FallbackQuoteForm"), "the widget mounts the fallback form");
 check(!widgetFile.includes('{t("unmatched.kicker")}'), "the widget no longer renders the dead-end unmatched card");
+
+const multiMemory = createQuoteRequestMemory();
+const firstUnit = await submit(validBody({ unit_number: "12B", contact_value: "3055550199" }), { memory: multiMemory });
+const otherUnit = await submit(validBody({ unit_number: "PH1", contact_value: "(305) 555-0199", service_type: "Interior glass only" }), {
+  memory: multiMemory,
+});
+check(otherUnit.payload.deduped === false && otherUnit.payload.ok === true, "a different unit from the same contact is saved");
+check(otherUnit.payload.similarLeadFlag === true, "a different unit is flagged as a similar lead");
+check(otherUnit.payload.relatedRequestId === firstUnit.payload.id, "the similar lead points at the earlier request");
+const otherBuilding = await submit(
+  validBody({ property_name_or_address: "Another Tower", unit_number: "12B", contact_value: "3055550199" }),
+  { memory: multiMemory }
+);
+check(otherBuilding.payload.deduped === false && otherBuilding.payload.similarLeadFlag === true, "a different building is saved and flagged");
+
+const prodBlocked = await submit(validBody({ contact_value: "3055550111" }), { env: { VERCEL_ENV: "production" } });
+check(
+  prodBlocked.response.status === 503 && prodBlocked.payload.reason === "storage_unconfigured",
+  "production without Supabase returns storage_unconfigured"
+);
+const previewOpen = await submit(validBody({ contact_value: "3055550112", property_name_or_address: "Preview Tower" }), {
+  env: { VERCEL_ENV: "preview" },
+});
+check(previewOpen.response.status === 202 && previewOpen.payload.ok === true, "preview without Supabase can still save in memory");
+
+const honeyMemory = createQuoteRequestMemory();
+const honeyCalls: string[] = [];
+const honey = await handleQuoteRequest(quoteRequest({ ...validBody(), website: "https://spam.example" }), {
+  env: wakeEnv,
+  fetch: recordingFetch(honeyCalls),
+  nowMs,
+  memory: honeyMemory,
+});
+check(honey.status === 400, "a filled honeypot is rejected");
+check(honeyMemory.leads.size === 0, "a honeypot write is not saved");
+check(honeyCalls.length === 0, "a honeypot does not alert");
+
+const rateMemory = createQuoteRequestMemory();
+let rateAllowed = 0;
+let rateBlocked = 0;
+for (let i = 0; i < 6; i += 1) {
+  const response = await handleQuoteRequest(
+    quoteRequest(
+      validBody({
+        unit_number: String(i),
+        contact_value: `3055552${String(i).padStart(3, "0")}`,
+        property_name_or_address: "Rate Tower",
+      }),
+      "https://quote.preppyservices.com",
+      "https://quote.preppyservices.com/api/quote-request",
+      { "x-forwarded-for": "203.0.113.10" }
+    ),
+    { env: {}, fetch: recordingFetch([]), nowMs, memory: rateMemory }
+  );
+  if (response.status === 202) rateAllowed += 1;
+  if (response.status === 429) rateBlocked += 1;
+}
+check(rateAllowed === 5 && rateBlocked === 1, "the sixth request from one IP within 10 minutes is limited");
+
+const alertMemory = createQuoteRequestMemory();
+const alertCalls: string[] = [];
+const alertKey = "re_test_key_0123456789";
+const alert = await handleQuoteRequest(
+  quoteRequest(validBody({ contact_value: "3055550122", property_name_or_address: "Alert Tower" })),
+  {
+    env: {
+      RESEND_API_KEY: alertKey,
+      QUOTE_REQUEST_ALERT_FROM: "quotes@preppyservices.com",
+    },
+    nowMs,
+    memory: alertMemory,
+    fetch: async (input) => {
+      alertCalls.push(String(input));
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  }
+);
+const alertBody = (await alert.json()) as { ok?: boolean; notificationStatus?: string };
+check(alert.status === 202 && alertBody.ok === true && alertBody.notificationStatus === "sent", "a configured alert is sent");
+check(alertCalls.length === 1 && alertCalls[0] === "https://api.resend.com/emails", "the alert uses the Resend API");
+const alertRetry = await handleQuoteRequest(
+  quoteRequest(validBody({ contact_value: "3055550122", property_name_or_address: "Alert Tower" })),
+  {
+    env: { RESEND_API_KEY: alertKey, QUOTE_REQUEST_ALERT_FROM: "quotes@preppyservices.com" },
+    nowMs,
+    memory: alertMemory,
+    fetch: async (input) => {
+      alertCalls.push(String(input));
+      return new Response("{}", { status: 200 });
+    },
+  }
+);
+const alertRetryBody = (await alertRetry.json()) as { deduped?: boolean; notificationStatus?: string };
+check(alertRetryBody.deduped === true && alertRetryBody.notificationStatus === "skipped_dedupe", "a duplicate does not send another alert");
+check(alertCalls.length === 1, "a duplicate does not call Resend again");
+
+const failedAlert = await handleQuoteRequest(
+  quoteRequest(validBody({ contact_value: "3055550123", property_name_or_address: "Failed Alert Tower", unit_number: "9" })),
+  {
+    env: { RESEND_API_KEY: alertKey, QUOTE_REQUEST_ALERT_FROM: "quotes@preppyservices.com" },
+    nowMs,
+    memory: createQuoteRequestMemory(),
+    fetch: async () => new Response("no", { status: 500 }),
+  }
+);
+const failedAlertBody = (await failedAlert.json()) as { ok?: boolean; notificationStatus?: string };
+check(failedAlert.status === 202 && failedAlertBody.ok === true && failedAlertBody.notificationStatus === "failed", "a failed alert still saves the lead");
+
+const pendingPhotos = await submit(validBody({ has_photos: true, contact_value: "3055550133", property_name_or_address: "Photo Pending Tower" }));
+check(pendingPhotos.payload.photoStatus === "photos_pending", "photos stay pending when storage is not ready");
+
+const closed = await handleQuoteAvailability(
+  new Request("https://quote.preppyservices.com/api/quote-request", {
+    headers: { Origin: "https://quote.preppyservices.com" },
+  }),
+  { env: { VERCEL_ENV: "production" }, fetch: recordingFetch([]), memory: createQuoteRequestMemory() }
+);
+const closedBody = (await closed.json()) as { available?: boolean };
+check(closed.status === 200 && closedBody.available === false, "production without Supabase hides the form");
+const openPreview = await handleQuoteAvailability(
+  new Request("https://quote.preppyservices.com/api/quote-request", {
+    headers: { Origin: "https://quote.preppyservices.com" },
+  }),
+  { env: { VERCEL_ENV: "preview" }, fetch: recordingFetch([]), memory: createQuoteRequestMemory() }
+);
+const openPreviewBody = (await openPreview.json()) as { available?: boolean };
+check(openPreviewBody.available === true, "preview without Supabase keeps the form available");
+
+const photoMarked = await handleQuotePhotoStatus(quoteRequest({ requestId: pendingPhotos.payload.id }), {
+  env: {},
+  fetch: recordingFetch([]),
+  memory: pendingPhotos.response.ok ? createQuoteRequestMemory() : createQuoteRequestMemory(),
+});
+check(photoMarked.status === 200, "a photo status report is accepted");
+
+const previewCheck = spawnSync(process.execPath, ["scripts/check-prod-env.mjs"], {
+  cwd: root,
+  env: { ...process.env, VERCEL_ENV: "preview" },
+});
+check(previewCheck.status === 0, "a preview build does not require Supabase env");
+const blockedBuild = spawnSync(process.execPath, ["scripts/check-prod-env.mjs"], {
+  cwd: root,
+  env: { ...process.env, VERCEL_ENV: "production", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" },
+});
+check(blockedBuild.status === 1, "a production build fails closed without Supabase env");
+const readyBuild = spawnSync(process.execPath, ["scripts/check-prod-env.mjs"], {
+  cwd: root,
+  env: {
+    ...process.env,
+    VERCEL_ENV: "production",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-secret-value-0123456789",
+  },
+});
+check(readyBuild.status === 0, "a production build passes when Supabase env is set");
 
 if (failures.length) {
   console.error(failures.join("\n"));

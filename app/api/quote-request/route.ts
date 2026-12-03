@@ -1,16 +1,24 @@
 import { waitUntil } from "@vercel/functions";
 
-import { handleQuoteRequest, readQuoteRequestEnv } from "../../../lib/quoteRequests";
+import { handleQuoteAvailability, handleQuoteRequest, readQuoteRequestEnv } from "../../../lib/quoteRequests";
 
 export const runtime = "nodejs";
 
-export async function POST(request: Request): Promise<Response> {
-  return handleQuoteRequest(request, {
+function deps() {
+  return {
     env: readQuoteRequestEnv(process.env),
     fetch,
     waitUntil,
-    log: (line) => {
+    log: (line: string) => {
       console.log(line);
     },
-  });
+  };
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return handleQuoteAvailability(request, deps());
+}
+
+export async function POST(request: Request): Promise<Response> {
+  return handleQuoteRequest(request, deps());
 }

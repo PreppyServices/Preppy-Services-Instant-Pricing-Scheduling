@@ -9,6 +9,7 @@ import { sanitizeUtmValue, ATTRIBUTION_KEYS, type UtmParams } from "./batchUtm";
 import {
   FALLBACK_MAX_PHOTO_BYTES,
   fallbackContactKind,
+  fallbackCopy,
   isFallbackCadence,
   isFallbackPhotoMime,
   isFallbackService,
@@ -26,6 +27,9 @@ export const DAILY_WAKE_CAP = 20;
 export const PENDING_SYNC_THRESHOLD_MINUTES = 15;
 export const QUOTE_REQUEST_TABLE_DEFAULT = "quote_request_exceptions";
 export const QUOTE_PHOTOS_BUCKET_DEFAULT = "quote-request-photos";
+export const QUOTE_ALERT_TO_DEFAULT = "info@preppyservices.com";
+export const RATE_LIMIT_MAX = 5;
+export const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 
 const MAX_BODY_BYTES = 16_384;
 const MAX_PROPERTY = 200;
@@ -34,6 +38,8 @@ const MAX_FILENAME = 80;
 const REQUEST_ID = /^qr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type QuoteSyncStatus = "pending_sync" | "synced" | "sync_failed";
+export type NotificationStatus = "sent" | "failed" | "unconfigured" | "skipped_dedupe";
+export type PhotoStatus = "none" | "photos_pending" | "uploaded";
 
 export type QuoteRequestEnv = GabyRelayEnv & {
   SUPABASE_URL?: string;
@@ -41,13 +47,31 @@ export type QuoteRequestEnv = GabyRelayEnv & {
   SUPABASE_QUOTE_REQUESTS_TABLE?: string;
   SUPABASE_QUOTE_PHOTOS_BUCKET?: string;
   QUOTE_REQUEST_WAKE_ENABLED?: string;
+  QUOTE_REQUEST_ALERT_FROM?: string;
+  QUOTE_REQUEST_ALERT_TO?: string;
+  RESEND_API_KEY?: string;
+  VERCEL_ENV?: string;
   VERCEL_URL?: string;
   VERCEL_BRANCH_URL?: string;
 };
 
+export type MemoryLead = {
+  id: string;
+  createdAt: string;
+  dedupeKey: string;
+  contactNormalized: string;
+  day: string;
+  notificationStatus: NotificationStatus;
+  notificationError: string | null;
+  similarLeadFlag: boolean;
+  relatedRequestId: string | null;
+  photoStatus: PhotoStatus;
+};
+
 export type QuoteRequestMemory = {
-  leads: Map<string, { id: string; createdAt: string }>;
+  leads: Map<string, MemoryLead>;
   wakes: Map<string, number>;
+  hits: Map<string, number[]>;
   chain: Promise<void>;
 };
 
@@ -73,6 +97,7 @@ type NormalizedLead = {
   cadence: FallbackCadence;
   contact: string;
   contactKind: "phone" | "email";
+  hasPhotos: boolean;
   lang: PublicLang | null;
   sourcePath: string | null;
   utm: UtmParams;
@@ -83,11 +108,12 @@ type StorageConfig = { origin: string; key: string };
 const defaultMemory: QuoteRequestMemory = {
   leads: new Map(),
   wakes: new Map(),
+  hits: new Map(),
   chain: Promise.resolve(),
 };
 
 export function createQuoteRequestMemory(): QuoteRequestMemory {
-  return { leads: new Map(), wakes: new Map(), chain: Promise.resolve() };
+  return { leads: new Map(), wakes: new Map(), hits: new Map(), chain: Promise.resolve() };
 }
 
 export function readQuoteRequestEnv(source: Record<string, string | undefined>): QuoteRequestEnv {
@@ -97,11 +123,24 @@ export function readQuoteRequestEnv(source: Record<string, string | undefined>):
     SUPABASE_QUOTE_REQUESTS_TABLE: source.SUPABASE_QUOTE_REQUESTS_TABLE,
     SUPABASE_QUOTE_PHOTOS_BUCKET: source.SUPABASE_QUOTE_PHOTOS_BUCKET,
     QUOTE_REQUEST_WAKE_ENABLED: source.QUOTE_REQUEST_WAKE_ENABLED,
+    QUOTE_REQUEST_ALERT_FROM: source.QUOTE_REQUEST_ALERT_FROM,
+    QUOTE_REQUEST_ALERT_TO: source.QUOTE_REQUEST_ALERT_TO,
+    RESEND_API_KEY: source.RESEND_API_KEY,
     GABY_ROUTINE_WEBHOOK_SECRET: source.GABY_ROUTINE_WEBHOOK_SECRET,
     GABY_ROUTINE_WEBHOOK_URL: source.GABY_ROUTINE_WEBHOOK_URL,
+    VERCEL_ENV: source.VERCEL_ENV,
     VERCEL_URL: source.VERCEL_URL,
     VERCEL_BRANCH_URL: source.VERCEL_BRANCH_URL,
   };
+}
+
+export function quoteStorageReady(env: QuoteRequestEnv): boolean {
+  return supabaseConfig(env) !== null;
+}
+
+export function quoteFormAvailable(env: QuoteRequestEnv): boolean {
+  if (quoteStorageReady(env)) return true;
+  return env.VERCEL_ENV !== "production";
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -136,7 +175,6 @@ export function isAllowedQuoteRequestOrigin(
 }
 
 export function buildDedupeKey(input: {
-  serviceType: string;
   property: string;
   unit: string;
   contact: string;
@@ -144,10 +182,9 @@ export function buildDedupeKey(input: {
   day: string;
 }): string {
   const canonical = [
-    input.serviceType.trim().toLowerCase(),
+    normalizeFallbackContact(input.contact, input.contactKind),
     normalizeText(input.property),
     normalizeText(input.unit),
-    normalizeFallbackContact(input.contact, input.contactKind),
     input.day,
   ].join("\n");
   return createHash("sha256").update(canonical).digest("hex");
@@ -195,29 +232,63 @@ export function parsePhotoUpload(
   return { ok: true, value: { requestId, filename, mime: mimeRaw, size } };
 }
 
+export async function handleQuoteAvailability(request: Request, deps: QuoteRequestDeps): Promise<Response> {
+  if (request.method !== "GET") return json(405, { ok: false, reason: "method" });
+  if (!isAllowedQuoteRequestOrigin(request.headers.get("origin"), request.url, deps.env)) {
+    return json(403, { ok: false, reason: "origin" });
+  }
+  return json(200, { available: quoteFormAvailable(deps.env) });
+}
+
 export async function handleQuoteRequest(request: Request, deps: QuoteRequestDeps): Promise<Response> {
   if (request.method !== "POST") return json(405, { ok: false, reason: "method" });
   if (!isAllowedQuoteRequestOrigin(request.headers.get("origin"), request.url, deps.env)) {
     return json(403, { ok: false, reason: "origin" });
   }
+  if (deps.env.VERCEL_ENV === "production" && !quoteStorageReady(deps.env)) {
+    return json(503, { ok: false, reason: "storage_unconfigured" });
+  }
   const parsed = await readJson(request);
   if (parsed.ok === false) return json(parsed.status, { ok: false, reason: parsed.reason });
-  const lead = normalizeLead(parsed.value);
-  if (lead.ok === false) return json(400, { ok: false, reason: lead.reason });
   const nowMs = deps.nowMs ?? Date.now();
   const day = etDateString(nowMs);
   if (!day) return json(500, { ok: false, reason: "clock" });
   const memory = deps.memory ?? defaultMemory;
-  return enqueue(memory, () =>
-    persistLead({
+  const ip = rateLimitKey(request, deps.env);
+  return enqueue(memory, () => {
+    if (ip && rateLimited(memory, ip, nowMs)) {
+      return Promise.resolve(json(429, { ok: false, reason: "rate_limit", message: fallbackCopy("en", nowMs).errRate }));
+    }
+    if (honeypotTripped(parsed.value)) return Promise.resolve(json(400, { ok: false, reason: "rejected" }));
+    const lead = normalizeLead(parsed.value);
+    if (lead.ok === false) return Promise.resolve(json(400, { ok: false, reason: lead.reason }));
+    return persistLead({
       lead: lead.value,
       day,
       nowMs,
       memory,
       deps,
       log: deps.log ?? (() => {}),
-    })
-  );
+    });
+  });
+}
+
+export async function handleQuotePhotoStatus(request: Request, deps: QuoteRequestDeps): Promise<Response> {
+  if (request.method !== "POST") return json(405, { ok: false, reason: "method" });
+  if (!isAllowedQuoteRequestOrigin(request.headers.get("origin"), request.url, deps.env)) {
+    return json(403, { ok: false, reason: "origin" });
+  }
+  const parsed = await readJson(request);
+  if (parsed.ok === false) return json(parsed.status, { ok: false, reason: parsed.reason });
+  const raw = parsed.value;
+  const requestId =
+    raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { requestId?: unknown }).requestId === "string"
+      ? (raw as { requestId: string }).requestId.trim().toLowerCase()
+      : "";
+  if (!REQUEST_ID.test(requestId)) return json(400, { ok: false, reason: "request" });
+  const memory = deps.memory ?? defaultMemory;
+  await markPhotoStatus(deps, memory, requestId, "photos_pending");
+  return json(200, { ok: true, photoStatus: "photos_pending" });
 }
 
 export async function handleQuoteUploadUrl(request: Request, deps: QuoteRequestDeps): Promise<Response> {
@@ -231,7 +302,8 @@ export async function handleQuoteUploadUrl(request: Request, deps: QuoteRequestD
   if (photo.ok === false) return json(400, { ok: false, reason: photo.reason, photoUploadAvailable: false });
   const storage = supabaseConfig(deps.env);
   if (!storage) {
-    return json(503, { ok: false, reason: "unconfigured", photoUploadAvailable: false });
+    await markPhotoStatus(deps, deps.memory ?? defaultMemory, photo.value.requestId, "photos_pending");
+    return json(503, { ok: false, reason: "unconfigured", photoUploadAvailable: false, photoStatus: "photos_pending" });
   }
   const bucket = bucketName(deps.env);
   const table = tableName(deps.env);
@@ -253,12 +325,16 @@ export async function handleQuoteUploadUrl(request: Request, deps: QuoteRequestD
       `/storage/v1/object/upload/sign/${bucket}/${encoded}`,
       { method: "POST", body: JSON.stringify({}) }
     );
-    if (!signed.ok) return json(503, { ok: false, reason: "store", photoUploadAvailable: false });
+    if (!signed.ok) {
+      await markPhotoStatus(deps, deps.memory ?? defaultMemory, photo.value.requestId, "photos_pending");
+      return json(503, { ok: false, reason: "store", photoUploadAvailable: false, photoStatus: "photos_pending" });
+    }
     const payload = (await signed.json()) as { url?: unknown; token?: unknown };
     const uploadUrl = absoluteUploadUrl(storage.origin, typeof payload.url === "string" ? payload.url : "");
     const token = typeof payload.token === "string" ? payload.token : "";
     if (!uploadUrl || uploadUrl.includes("..")) {
-      return json(503, { ok: false, reason: "store", photoUploadAvailable: false });
+      await markPhotoStatus(deps, deps.memory ?? defaultMemory, photo.value.requestId, "photos_pending");
+      return json(503, { ok: false, reason: "store", photoUploadAvailable: false, photoStatus: "photos_pending" });
     }
     if (!paths.includes(objectPath)) {
       await supabaseFetch(
@@ -267,7 +343,7 @@ export async function handleQuoteUploadUrl(request: Request, deps: QuoteRequestD
         `/rest/v1/${table}?id=eq.${encodeURIComponent(photo.value.requestId)}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ photo_paths: [...paths, objectPath] }),
+          body: JSON.stringify({ photo_paths: [...paths, objectPath], photo_status: "uploaded" }),
         }
       );
     }
@@ -279,12 +355,159 @@ export async function handleQuoteUploadUrl(request: Request, deps: QuoteRequestD
       photoUploadAvailable: true,
     });
   } catch {
-    return json(503, { ok: false, reason: "store", photoUploadAvailable: false });
+    await markPhotoStatus(deps, deps.memory ?? defaultMemory, photo.value.requestId, "photos_pending");
+    return json(503, { ok: false, reason: "store", photoUploadAvailable: false, photoStatus: "photos_pending" });
   }
 }
 
 function normalizeText(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function honeypotTripped(data: unknown): boolean {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const website = (data as { website?: unknown }).website;
+  return typeof website === "string" && website.trim().length > 0;
+}
+
+function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim() ?? "";
+    if (first) return first.slice(0, 80);
+  }
+  const real = request.headers.get("x-real-ip")?.trim() ?? "";
+  return real ? real.slice(0, 80) : "";
+}
+
+function rateLimitKey(request: Request, env: QuoteRequestEnv): string | null {
+  const ip = clientIp(request);
+  if (ip) return ip;
+  if (env.VERCEL_ENV === "production") return "unknown";
+  return null;
+}
+
+function rateLimited(memory: QuoteRequestMemory, ip: string, nowMs: number): boolean {
+  const windowStart = nowMs - RATE_LIMIT_WINDOW_MS;
+  const recent = (memory.hits.get(ip) ?? []).filter((stamp) => stamp > windowStart);
+  if (recent.length >= RATE_LIMIT_MAX) {
+    memory.hits.set(ip, recent);
+    return true;
+  }
+  recent.push(nowMs);
+  memory.hits.set(ip, recent);
+  return false;
+}
+
+function findSimilar(memory: QuoteRequestMemory, contactNormalized: string, day: string, dedupeKey: string): MemoryLead | null {
+  for (const lead of memory.leads.values()) {
+    if (lead.day === day && lead.contactNormalized === contactNormalized && lead.dedupeKey !== dedupeKey) return lead;
+  }
+  return null;
+}
+
+async function findSimilarRemote(
+  fetchImpl: typeof fetch,
+  storage: StorageConfig,
+  env: QuoteRequestEnv,
+  contactNormalized: string,
+  dedupeKey: string,
+  nowMs: number
+): Promise<{ id: string } | null> {
+  const window = etDayWindow(nowMs);
+  if (!window) return null;
+  const query = [
+    "select=id,dedupe_key",
+    `created_at=gte.${encodeURIComponent(window.startIso)}`,
+    `created_at=lt.${encodeURIComponent(window.endIso)}`,
+    `contact_normalized=eq.${encodeURIComponent(contactNormalized)}`,
+  ].join("&");
+  try {
+    const response = await supabaseFetch(fetchImpl, storage, `/rest/v1/${tableName(env)}?${query}`);
+    if (!response.ok) return null;
+    const rows = (await response.json()) as Array<{ id?: unknown; dedupe_key?: unknown }>;
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) {
+      if (typeof row.id === "string" && row.dedupe_key !== dedupeKey) return { id: row.id };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function sendLeadAlert(
+  fetchImpl: typeof fetch,
+  env: QuoteRequestEnv,
+  id: string,
+  lead: NormalizedLead,
+  similar: boolean
+): Promise<{ status: NotificationStatus; error: string | null }> {
+  const key = env.RESEND_API_KEY?.trim() ?? "";
+  const from = env.QUOTE_REQUEST_ALERT_FROM?.trim() ?? "";
+  const to = env.QUOTE_REQUEST_ALERT_TO?.trim() || QUOTE_ALERT_TO_DEFAULT;
+  if (!key || !from) return { status: "unconfigured", error: null };
+  try {
+    const response = await fetchImpl("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject: "New fallback quote request",
+        text: [
+          `id: ${id}`,
+          `service: ${lead.serviceType}`,
+          `property: ${lead.property}`,
+          `unit: ${lead.unit || ""}`,
+          `cadence: ${lead.cadence}`,
+          `contact: ${lead.contact}`,
+          `similar: ${similar ? "yes" : "no"}`,
+        ].join("\n"),
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return { status: "failed", error: `resend_${response.status}`.slice(0, 80) };
+    return { status: "sent", error: null };
+  } catch {
+    return { status: "failed", error: "resend_unreachable" };
+  }
+}
+
+async function patchLead(
+  fetchImpl: typeof fetch,
+  storage: StorageConfig,
+  env: QuoteRequestEnv,
+  id: string,
+  fields: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const response = await supabaseFetch(fetchImpl, storage, `/rest/v1/${tableName(env)}?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify(fields),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function markPhotoStatus(
+  deps: QuoteRequestDeps,
+  memory: QuoteRequestMemory,
+  requestId: string,
+  photoStatus: PhotoStatus
+): Promise<void> {
+  for (const [key, lead] of memory.leads) {
+    if (lead.id === requestId) memory.leads.set(key, { ...lead, photoStatus });
+  }
+  const storage = supabaseConfig(deps.env);
+  if (!storage) return;
+  await patchLead(deps.fetch, storage, deps.env, requestId, { photo_status: photoStatus });
 }
 
 function filenameAllowed(filename: string, mime: FallbackPhotoMime): boolean {
@@ -312,6 +535,7 @@ function extensionOk(filename: string, mime: FallbackPhotoMime): boolean {
     case "image/webp":
       return lower.endsWith(".webp");
     case "image/heic":
+    case "image/heif":
       return lower.endsWith(".heic") || lower.endsWith(".heif");
     default: {
       const neverMime: never = mime;
@@ -343,6 +567,7 @@ function normalizeLead(data: unknown): { ok: true; value: NormalizedLead } | { o
       cadence,
       contact,
       contactKind,
+      hasPhotos: raw.has_photos === true,
       lang: parsePublicLang(typeof raw.lang === "string" ? raw.lang : null),
       sourcePath: sourcePath(raw.source_path),
       utm: readUtm(raw.utm),
@@ -380,8 +605,8 @@ async function persistLead(input: {
   const { lead, day, nowMs, memory, deps, log } = input;
   const storage = supabaseConfig(deps.env);
   const storageMode = storage ? "supabase" : "unconfigured";
+  const contactNormalized = normalizeFallbackContact(lead.contact, lead.contactKind);
   const dedupeKey = buildDedupeKey({
-    serviceType: lead.serviceType,
     property: lead.property,
     unit: lead.unit,
     contact: lead.contact,
@@ -389,29 +614,42 @@ async function persistLead(input: {
     day,
   });
   const cached = memory.leads.get(dedupeKey);
-  if (cached) return saved(storageMode, cached.id, true);
+  if (cached) return saved(storageMode, cached, true, "skipped_dedupe");
   if (storage) {
     const remote = await findByDedupe(deps.fetch, storage, deps.env, dedupeKey);
     if (remote === "error") return json(503, { ok: false, reason: "store" });
     if (remote) {
-      memory.leads.set(dedupeKey, remote);
-      return saved(storageMode, remote.id, true);
+      const row = remembered(remote.id, remote.createdAt, dedupeKey, contactNormalized, day, "skipped_dedupe", null, false, null, "none");
+      memory.leads.set(dedupeKey, row);
+      return saved(storageMode, row, true, "skipped_dedupe");
     }
   }
+  const similar = findSimilar(memory, contactNormalized, day, dedupeKey);
+  const remoteSimilar = storage ? await findSimilarRemote(deps.fetch, storage, deps.env, contactNormalized, dedupeKey, nowMs) : null;
+  const relatedRequestId = similar?.id ?? remoteSimilar?.id ?? null;
   const id = `qr_${randomUUID()}`;
   const createdAt = new Date(nowMs).toISOString();
+  const photoStatus: PhotoStatus = lead.hasPhotos && !storage ? "photos_pending" : "none";
+  const row = remembered(
+    id,
+    createdAt,
+    dedupeKey,
+    contactNormalized,
+    day,
+    "unconfigured",
+    null,
+    relatedRequestId !== null,
+    relatedRequestId,
+    photoStatus
+  );
   if (storage) {
-    const inserted = await insertLead(deps.fetch, storage, deps.env, {
-      id,
-      createdAt,
-      dedupeKey,
-      lead,
-    });
+    const inserted = await insertLead(deps.fetch, storage, deps.env, { id, createdAt, dedupeKey, lead, row });
     if (inserted === "conflict") {
       const remote = await findByDedupe(deps.fetch, storage, deps.env, dedupeKey);
       if (remote && remote !== "error") {
-        memory.leads.set(dedupeKey, remote);
-        return saved(storageMode, remote.id, true);
+        const existing = remembered(remote.id, remote.createdAt, dedupeKey, contactNormalized, day, "skipped_dedupe", null, false, null, "none");
+        memory.leads.set(dedupeKey, existing);
+        return saved(storageMode, existing, true, "skipped_dedupe");
       }
       return json(503, { ok: false, reason: "store" });
     }
@@ -420,23 +658,67 @@ async function persistLead(input: {
       return json(503, { ok: false, reason: "store" });
     }
   }
-  memory.leads.set(dedupeKey, { id, createdAt });
+  const notice = await sendLeadAlert(deps.fetch, deps.env, id, lead, row.similarLeadFlag);
+  row.notificationStatus = notice.status;
+  row.notificationError = notice.error;
+  memory.leads.set(dedupeKey, row);
+  if (storage && (notice.status === "sent" || notice.status === "failed")) {
+    await patchLead(deps.fetch, storage, deps.env, id, {
+      notification_status: notice.status,
+      notification_error: notice.error,
+    });
+  }
   if (await claimWake({ deps, memory, storage, id, lead, createdAt, day, nowMs, log })) {
     const task = relayToGaby(deps.fetch, deps.env, wakePayload(id, lead, createdAt));
     const pending = scheduleRelay(deps.waitUntil, task);
     if (pending) await pending;
   }
-  return saved(storageMode, id, false);
+  return saved(storageMode, row, false, notice.status);
 }
 
-function saved(storageMode: "supabase" | "unconfigured", id: string, deduped: boolean): Response {
+function remembered(
+  id: string,
+  createdAt: string,
+  dedupeKey: string,
+  contactNormalized: string,
+  day: string,
+  notificationStatus: NotificationStatus,
+  notificationError: string | null,
+  similarLeadFlag: boolean,
+  relatedRequestId: string | null,
+  photoStatus: PhotoStatus
+): MemoryLead {
+  return {
+    id,
+    createdAt,
+    dedupeKey,
+    contactNormalized,
+    day,
+    notificationStatus,
+    notificationError,
+    similarLeadFlag,
+    relatedRequestId,
+    photoStatus,
+  };
+}
+
+function saved(
+  storageMode: "supabase" | "unconfigured",
+  row: MemoryLead,
+  deduped: boolean,
+  notificationStatus: NotificationStatus
+): Response {
   return json(storageMode === "unconfigured" ? 202 : 200, {
     ok: true,
-    id,
+    id: row.id,
     deduped,
     syncStatus: "pending_sync",
     storageMode,
     photoUploadAvailable: storageMode === "supabase",
+    similarLeadFlag: deduped ? false : row.similarLeadFlag,
+    relatedRequestId: deduped ? null : row.relatedRequestId,
+    notificationStatus,
+    photoStatus: row.photoStatus,
   });
 }
 
@@ -539,7 +821,7 @@ async function insertLead(
   fetchImpl: typeof fetch,
   storage: StorageConfig,
   env: QuoteRequestEnv,
-  input: { id: string; createdAt: string; dedupeKey: string; lead: NormalizedLead }
+  input: { id: string; createdAt: string; dedupeKey: string; lead: NormalizedLead; row: MemoryLead }
 ): Promise<"ok" | "conflict" | number> {
   try {
     const response = await supabaseFetch(fetchImpl, storage, `/rest/v1/${tableName(env)}`, {
@@ -556,9 +838,15 @@ async function insertLead(
         cadence: input.lead.cadence,
         contact_value: input.lead.contact,
         contact_kind: input.lead.contactKind,
+        contact_normalized: input.row.contactNormalized,
         photo_paths: [],
+        photo_status: input.row.photoStatus,
         sync_status: "pending_sync",
         gaby_notified_at: null,
+        notification_status: "unconfigured",
+        notification_error: null,
+        similar_lead_flag: input.row.similarLeadFlag,
+        related_request_id: input.row.relatedRequestId,
         source_path: input.lead.sourcePath,
         utm_json: input.lead.utm,
         lang: input.lead.lang,
