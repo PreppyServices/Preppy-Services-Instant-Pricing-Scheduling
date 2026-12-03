@@ -42,6 +42,7 @@ import {
 } from "../lib/buildingAccess";
 import { displayScheduleLabel } from "../lib/scheduleLabel";
 import BuildingAccessCard from "./BuildingAccessCard";
+import FallbackQuoteForm from "./FallbackQuoteForm";
 import { usePublicLang } from "./LanguageProvider";
 import HolidayFlyer from "./HolidayFlyer";
 /**
@@ -55,9 +56,10 @@ import HolidayFlyer from "./HolidayFlyer";
  *                          preppyservices.com posts this param (gran-paraiso).
  *                          A catalog match skips the landing card, locks that
  *                          building, and opens the line picker. Change building
- *                          returns to the landing flow. An unknown or empty
- *                          name keeps the search empty. It never falls back to
- *                          1000 Museum or the first catalog building.
+ *                          returns to the landing flow. An unknown name keeps
+ *                          the search empty and opens the fallback quote form.
+ *                          An empty name keeps the search empty. Neither falls
+ *                          back to 1000 Museum or the first catalog building.
  *   ?line=04               Unit line within the building (must exist in pricing).
  *                          A PH code such as PH4 quotes that penthouse line
  *                          when the building has it, and never the numeric line.
@@ -821,6 +823,7 @@ export default function PreppyLuxuryWidget() {
   // link names one. An unmatched param stays empty.
   const [building, setBuilding] = React.useState<string>(initialParams.building || "");
   const [unmatched, setUnmatched] = React.useState<boolean>(initialParams.buildingUnmatched);
+  const [fallbackOpen, setFallbackOpen] = React.useState<boolean>(initialParams.buildingUnmatched);
   const unmatchedName = initialParams.buildingParamRaw.slice(0, 48);
   const [unitLine, setUnitLine] = React.useState<string>(initialParams.line);
   const [lineSource, setLineSource] = React.useState<WidgetLineSource>(initialParams.lineSource);
@@ -942,6 +945,13 @@ export default function PreppyLuxuryWidget() {
     if (!q) return [];
     return buildings.filter((n) => n.toLowerCase().includes(q));
   }, [buildingQuery, buildings]);
+  const searchMiss =
+    showBuildingDropdown && buildingQuery.trim().length > 0 && filteredBuildings.length === 0;
+  const fallbackProperty = searchMiss
+    ? buildingQuery.trim()
+    : unmatched && unmatchedName
+      ? unmatchedName
+      : building;
 
   React.useEffect(() => {
     if (usesUnitQuote) {
@@ -1474,26 +1484,6 @@ export default function PreppyLuxuryWidget() {
 
           <div className="p-5 md:p-6">
             <div className="space-y-5">
-              {unmatched && (
-                <div className="rounded-2xl border border-[#E7D2A8] bg-[#FBF6EC] px-4 py-4 text-center">
-                  <div className="text-[11px] uppercase tracking-[0.22em] text-[#9A7B3C]">
-                    {t("unmatched.kicker")}
-                  </div>
-                  <div className="mt-2 text-[15px] leading-relaxed text-[#0D1B24]">
-                    {unmatchedName
-                      ? t("unmatched.body", { building: unmatchedName })
-                      : t("unmatched.search")}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowSupport(true)}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#D8CEBF] bg-white px-5 py-3 text-[15px] font-medium tracking-tight text-[#0D1B24] transition hover:border-[#C5A572] hover:bg-[#FDFCF9]"
-                  >
-                    <span className="text-[#0F7C82]">✉</span>
-                    {t("unmatched.cta")}
-                  </button>
-                </div>
-              )}
               {!buildingLocked && (
                 <div className="rounded-2xl border border-[#EAE1D7] bg-[#FCFAF7] px-4 py-3 text-left">
                   <div className="text-[11px] uppercase tracking-[0.22em] text-[#5A6972]">
@@ -1651,6 +1641,15 @@ export default function PreppyLuxuryWidget() {
                 )}
               </div>
               )}
+
+              <FallbackQuoteForm
+                lang={lang}
+                open={fallbackOpen || searchMiss}
+                onOpen={() => setFallbackOpen(true)}
+                prefillProperty={fallbackProperty}
+                prefillUnit={unitDraft.trim()}
+                utm={utmSafeForRecord(batchUtm, [customerName, contactEmail, contactPhone, unitDraft])}
+              />
 
               <div id="line-picker">
                 {!usesUnitQuote && (
