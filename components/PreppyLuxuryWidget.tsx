@@ -10,6 +10,7 @@ import {
   provisionalBuildings,
 } from "../data/buildings";
 import {
+  buildingMatchesSearch,
   matchCatalogBuilding,
   resolveDeepLinkLanding,
   resolveLandingBuilding,
@@ -940,7 +941,7 @@ export default function PreppyLuxuryWidget() {
     // An empty search stays empty. The catalog is not offered as a default,
     // so the first name (1000 Museum) is never a prefilled suggestion.
     if (!q) return [];
-    return buildings.filter((n) => n.toLowerCase().includes(q));
+    return buildings.filter((n) => buildingMatchesSearch(n, q));
   }, [buildingQuery, buildings]);
 
   React.useEffect(() => {
