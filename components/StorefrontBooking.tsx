@@ -2,6 +2,7 @@
 
 import { track } from "@vercel/analytics";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import BrandLockup from "./BrandLockup";
 import { usePublicLang } from "./LanguageProvider";
 import type { UtmParams } from "../lib/batchUtm";
 import { displayScheduleLabel } from "../lib/scheduleLabel";
@@ -331,12 +332,9 @@ export default function StorefrontBooking({
     return (
       <main className="min-h-screen overflow-x-clip bg-[#F5F1EA] px-4 py-8 text-base text-[#0D1B24]">
         <div className="mx-auto w-full max-w-[760px]">
-          <p
-            className="text-center text-4xl text-[#0D1B24]"
-            style={{ fontFamily: "var(--font-cormorant), Georgia, serif", fontWeight: 400 }}
-          >
-            {STOREFRONT_COPY.brand}
-          </p>
+          <div className="flex justify-center">
+            <BrandLockup placement="confirm" className="h-16 w-auto" />
+          </div>
           <div
             data-storefront-confirmation
             className="mt-6 rounded-[28px] border border-[#E8E0D6] bg-white px-5 py-8 text-center shadow-[0_12px_40px_rgba(13,27,36,0.08)]"

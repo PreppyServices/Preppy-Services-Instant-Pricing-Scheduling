@@ -68,24 +68,17 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
   icons: {
     icon: [
-      {
-        url: "https://quote.preppyservices.com/preppy-icon-512.png",
-        type: "image/png",
-        sizes: "512x512",
-      },
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/brand/icon-32.png", type: "image/png", sizes: "32x32" },
+      { url: "/brand/icon-192.png", type: "image/png", sizes: "192x192" },
     ],
-    apple: [
-      {
-        url: "https://quote.preppyservices.com/preppy-icon-512.png",
-        type: "image/png",
-        sizes: "512x512",
-      },
-    ],
+    apple: [{ url: "/apple-touch-icon.png", type: "image/png", sizes: "180x180" }],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B1A24",
+  themeColor: "#102542",
   width: "device-width",
   initialScale: 1,
 };

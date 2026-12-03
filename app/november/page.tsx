@@ -28,7 +28,6 @@ function normLang(raw: string): Lang {
 const OG_TITLE = `${OFFER_COPY.en} Select your property and line for price.`;
 const OG_DESCRIPTION = `Instant building and unit pricing. ${OFFER_COPY.en} Pay after service.`;
 const OG_IMAGE = "https://quote.preppyservices.com/preppy-mirrored-holiday-card.jpg";
-const APPLE_ICON = "https://quote.preppyservices.com/preppy-icon-512.png";
 
 const TAGLINE: Record<Lang, string> = {
   en: OG_DESCRIPTION,
@@ -83,10 +82,6 @@ export async function generateMetadata({
       title: OG_TITLE,
       description,
       images: [OG_IMAGE],
-    },
-    icons: {
-      icon: [{ url: APPLE_ICON, type: "image/png", sizes: "512x512" }],
-      apple: [{ url: APPLE_ICON, type: "image/png", sizes: "512x512" }],
     },
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import BrandLockup from "./BrandLockup";
 import { usePublicLang } from "./LanguageProvider";
 import type { PublicLang } from "../lib/publicLang";
 
@@ -12,8 +13,11 @@ function pressed(current: PublicLang, choice: (typeof TOGGLE_LANGS)[number]): bo
 export default function SiteHeader() {
   const { lang, setLang } = usePublicLang();
   return (
-    <header className="sticky top-0 z-[80] h-14 border-b border-[#E7DED3] bg-[#F5F1EA]">
-      <div className="mx-auto flex h-full max-w-[760px] items-center justify-end px-3">
+    <header className="sticky top-0 z-[80] h-16 border-b border-[#E7DED3] bg-[#F4EFE6]">
+      <div className="mx-auto flex h-full max-w-[760px] items-center justify-between gap-3 px-3">
+        <a href="/" className="inline-flex min-w-0 items-center">
+          <BrandLockup placement="header" priority className="h-11 w-auto" />
+        </a>
         <div className="inline-flex items-center gap-2" data-lang-toggle role="group" aria-label="Language">
           {TOGGLE_LANGS.map((choice, index) => {
             const active = pressed(lang, choice);

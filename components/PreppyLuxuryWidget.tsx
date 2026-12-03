@@ -42,6 +42,7 @@ import {
   splitVisitLabel,
 } from "../lib/buildingAccess";
 import { displayScheduleLabel } from "../lib/scheduleLabel";
+import BrandLockup from "./BrandLockup";
 import BuildingAccessCard from "./BuildingAccessCard";
 import FallbackQuoteForm from "./FallbackQuoteForm";
 import { usePublicLang } from "./LanguageProvider";
@@ -1368,14 +1369,9 @@ export default function PreppyLuxuryWidget() {
             animate="visible"
             custom={0.45}
             variants={heroReveal}
-            className="text-5xl md:text-6xl leading-none"
-            style={{
-              fontFamily: "var(--font-cormorant), Georgia, serif",
-              fontWeight: 300,
-              letterSpacing: "-0.02em",
-            }}
+            className="leading-none"
           >
-            {t("brand.title")}
+            <BrandLockup placement="hero" className="h-16 w-auto md:h-20" />
           </motion.div>
 
           <motion.div
@@ -1448,11 +1444,12 @@ export default function PreppyLuxuryWidget() {
             >
               <div className="flex items-start gap-3">
                 <img
-                  src="/preppy-icon-512.png"
-                  alt="Preppy"
-                  width={48}
-                  height={48}
-                  className="h-12 w-12 shrink-0 rounded-[14px] shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
+                  src="/brand/PREPPY-14-navy-square-icon.svg"
+                  alt="Preppy Services"
+                  width={195}
+                  height={194}
+                  data-brand-mark="icon"
+                  className="h-12 w-12 shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="inline-flex max-w-full items-center rounded-2xl border border-[#C5A572]/80 bg-[#1A1408] px-3 py-1.5">
@@ -2037,8 +2034,11 @@ export default function PreppyLuxuryWidget() {
           </div>
         </div>
 
-        <div className="pt-5 text-center text-[11px] uppercase tracking-[0.28em] text-[#9BA6AF]">
-          {t("footer.region")}
+        <div className="pt-5 text-center">
+          <BrandLockup placement="footer" className="mx-auto h-9 w-auto" />
+          <div className="mt-3 text-[11px] uppercase tracking-[0.28em] text-[#9BA6AF]">
+            {t("footer.region")}
+          </div>
         </div>
       </div>
 
