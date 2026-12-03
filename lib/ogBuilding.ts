@@ -15,7 +15,7 @@
 // from the single source of truth in data/buildings.ts (no duplicated list,
 // no drift).
 
-import { verifiedBuildings } from "../data/buildings";
+import { BUILDING_SEARCH_ALIASES, verifiedBuildings } from "../data/buildings";
 
 function normalize(value: string): string {
   return value
@@ -45,6 +45,20 @@ export function resolveVerifiedBuilding(
   //    "Mint", etc. regardless of casing/punctuation).
   for (const b of VERIFIED) {
     if (b.norm === target) return b.canonical;
+  }
+
+  // Saved spellings of a verified building. Exact, or a whole-word prefix of
+  // the old name, so an old flyer still previews the current display name.
+  for (const b of VERIFIED) {
+    for (const alias of BUILDING_SEARCH_ALIASES[b.canonical] ?? []) {
+      const aliasNorm = normalize(alias);
+      if (!aliasNorm) continue;
+      if (aliasNorm === target) return b.canonical;
+      if (target.length < 4) continue;
+      if (aliasNorm.startsWith(`${target} `) || target.startsWith(`${aliasNorm} `)) {
+        return b.canonical;
+      }
+    }
   }
 
   // Require a meaningful length before allowing partial matches, so a stray

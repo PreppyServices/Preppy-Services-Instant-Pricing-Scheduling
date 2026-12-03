@@ -2,7 +2,14 @@
  * Organic visits start with no building. Deep links still resolve.
  * An unmatched building param stays empty and keeps the unmatched flag.
  */
-import { resolveLandingBuilding } from "../lib/catalogBuilding.ts";
+import {
+  activePlaceholderBuildings,
+  BUILDING_SEARCH_ALIASES,
+  placeholderBuildings,
+  pricing,
+} from "../data/buildings.ts";
+import { buildingMatchesSearch, resolveDeepLinkLanding, resolveLandingBuilding } from "../lib/catalogBuilding.ts";
+import { resolveVerifiedBuilding } from "../lib/ogBuilding.ts";
 
 const failures: string[] = [];
 
@@ -75,6 +82,83 @@ const marketing = resolveLandingBuilding(
 check(marketing.building === "Gran Paraiso", "marketing site ?building= slug still resolves");
 check(marketing.line === "01", "marketing site link keeps the line");
 check(marketing.building !== "1000 Museum", "marketing site link is not 1000 Museum");
+
+const fairchild = "The Fairchild Coconut Grove";
+const fairchildLines = {
+  "01": 260,
+  "02": 220,
+  "03": 180,
+  "04": 180,
+  "05": 220,
+  "06": 260,
+  PH01: 360,
+  PH02: 360,
+};
+const fairchildEntry = pricing[fairchild];
+check(fairchildEntry !== undefined, "catalog shows The Fairchild Coconut Grove");
+check(pricing["Fairfield Coconut Grove"] === undefined, "old spelling is not a catalog key");
+check(
+  JSON.stringify(fairchildEntry?.lines) === JSON.stringify(fairchildLines),
+  "Fairchild line prices stayed put"
+);
+check(fairchildEntry?.penthouse === false, "Fairchild penthouse flag stayed false");
+check(
+  Object.keys(fairchildEntry ?? {}).sort().join(",") === "lines,penthouse",
+  "Fairchild pricing gained no extra fields"
+);
+check(placeholderBuildings.includes(fairchild), "placeholder list uses the corrected name");
+check(
+  !placeholderBuildings.includes("Fairfield Coconut Grove"),
+  "placeholder list does not keep the old spelling as its own building"
+);
+check(
+  !activePlaceholderBuildings.includes(fairchild),
+  "priced Fairchild stays off the active placeholder list"
+);
+check(
+  !activePlaceholderBuildings.includes("Fairfield Coconut Grove"),
+  "old spelling is not a new raw placeholder"
+);
+check(Object.keys(pricing).length === 424, "building count stayed 424");
+
+const catalog = Object.keys(pricing);
+const fairchildLine = (building: string, line: string) =>
+  building === fairchild && line === "01";
+for (const raw of [
+  "The Fairchild Coconut Grove",
+  "the-fairchild-coconut-grove",
+  "Fairfield Coconut Grove",
+  "fairfield-coconut-grove",
+  "fairfield_coconut_grove",
+  "fairfield",
+  "FAIRFIELD",
+]) {
+  const landing = resolveLandingBuilding(catalog, `?building=${encodeURIComponent(raw)}&line=01`, fairchildLine);
+  check(landing.building === fairchild, `${raw} resolves to the display name`);
+  check(landing.line === "01", `${raw} keeps line 01`);
+  check(landing.buildingUnmatched === false, `${raw} is not unmatched`);
+  const locked = resolveDeepLinkLanding(`?b=${encodeURIComponent(raw)}`, catalog);
+  check(locked.mode === "locked" && locked.building === fairchild, `${raw} locks the display name`);
+}
+const partial = resolveLandingBuilding(catalog, "?b=fairfield%20coconut", fairchildLine);
+check(partial.building === "", "a partial old name does not guess a building");
+check(partial.buildingUnmatched === true, "a partial old name stays unmatched");
+check(
+  resolveLandingBuilding(["Gran Paraiso"], "?b=fairfield-coconut-grove", () => false).building === "",
+  "the alias does not match a list that lacks Fairchild"
+);
+check(buildingMatchesSearch(fairchild, "fairfield"), "search for fairfield finds Fairchild");
+check(buildingMatchesSearch(fairchild, "fairfield-coconut-grove"), "hyphen slug search finds Fairchild");
+check(buildingMatchesSearch(fairchild, "fairchild"), "search for fairchild finds Fairchild");
+check(!buildingMatchesSearch("Gran Paraiso", "fairfield"), "fairfield does not match another building");
+check(
+  (BUILDING_SEARCH_ALIASES[fairchild] ?? []).includes("fairfield-coconut-grove"),
+  "fairfield-coconut-grove stays registered as an alias"
+);
+check(resolveVerifiedBuilding("Fairfield Coconut Grove") === null, "unverified Fairchild OG card stays generic");
+check(resolveVerifiedBuilding("fairfield-coconut-grove") === null, "old Fairchild slug OG card stays generic");
+check(resolveVerifiedBuilding("The Fairchild Coconut Grove") === null, "new Fairchild name OG card stays generic");
+check(resolveVerifiedBuilding("Gran Paraiso") === "Gran Paraiso", "verified OG names still resolve");
 
 if (failures.length) {
   console.error(failures.join("\n"));

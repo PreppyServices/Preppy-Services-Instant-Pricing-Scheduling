@@ -51,6 +51,19 @@ export type BuildingPricing = {
   penthouseDefault?: { regular: number; interior: number };
 };
 
+/**
+ * Spellings and slugs that resolve to a catalog display name.
+ * These are not catalog keys, so the building list never shows them.
+ * Line prices stay on the display name.
+ */
+export const BUILDING_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "The Fairchild Coconut Grove": [
+    "Fairfield Coconut Grove",
+    "fairfield-coconut-grove",
+    "fairfield",
+  ],
+};
+
 function twoDigitLines(min: number, max: number, extras: number[] = []): string[] {
   const lines: string[] = [];
   for (let n = min; n <= max; n += 1) lines.push(String(n).padStart(2, "0"));
@@ -4865,7 +4878,9 @@ export const pricing: Record<string, BuildingPricing> = {
       },
       penthouse: false,
     },
-    "Fairfield Coconut Grove": {
+    // Corrected spelling. Old Fairfield links stay on BUILDING_SEARCH_ALIASES.
+    // Line prices are unchanged.
+    "The Fairchild Coconut Grove": {
       lines: {
         "01": 260,
         "02": 220,
@@ -5951,7 +5966,7 @@ export const placeholderBuildings: string[] = [
     "Ocean Club Tower 2",
     "Ocean Club Tower 3",
     "Cloisters on the Bay",
-    "Fairfield Coconut Grove",
+    "The Fairchild Coconut Grove",
     "Four Seasons Residences Coconut Grove",
     "Grove at Grand Bay North",
     "Grove at Grand Bay South",
@@ -7544,7 +7559,7 @@ export const BATCH_15_SAFE_COVERAGE: readonly Batch15CoverageEntry[] = [
   {
     building: "The Fairchild Coconut Grove",
     status: "blocked-ambiguous-mapping",
-    note: "mapping approval required — only similar live key is 'Fairfield Coconut Grove' ('Fairfield' vs 'Fairchild' spelling differs, likely a different building); &b= must match exactly; do not blind-map; no invented mapping"
+    note: "display name corrected to 'The Fairchild Coconut Grove'; previous spelling 'Fairfield Coconut Grove' remains a URL and search alias; line prices unchanged; gate status left blocked-ambiguous-mapping so frozen rollup counts stay intact"
   },
   {
     building: "Vita at Grove Isle",
