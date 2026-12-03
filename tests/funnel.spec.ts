@@ -150,7 +150,10 @@ test("empty or unknown ?b= keeps the empty search", async ({ page }) => {
   await expect(page.locator("[data-landing-mode]")).toHaveAttribute("data-landing-mode", "landing");
   await expect(page.locator("[data-charged-price]")).toHaveCount(0);
   await expect(page.locator("#unit-price")).not.toContainText("1000 Museum");
-  await expect(page.getByText("Building not verified yet")).toBeVisible();
+  await expect(page.locator("[data-fallback-quote-form]")).toBeVisible();
+  await expect(page.locator("[data-fallback-property]")).toHaveValue("not-a-tower");
+  await expect(page.getByText("Building not verified yet")).toHaveCount(0);
+  await expect(page.getByText("Building not found")).toHaveCount(0);
   await page.screenshot({ path: `${shots}/funnel-unknown-building.png`, fullPage: true });
 });
 

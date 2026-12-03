@@ -202,8 +202,10 @@ test("unknown ?b= falls back to the landing flow", async ({ page }) => {
   await expect(page.locator("[data-landing-mode]")).toHaveAttribute("data-landing-mode", "landing");
   await expect(page.locator("[data-building-lock]")).toHaveCount(0);
   await expect(page.locator("[data-service-tiles]")).toBeVisible();
-  await expect(page.getByText("Building not verified yet")).toBeVisible();
-  await expect(page.getByText("Not A Real Building")).toBeVisible();
+  await expect(page.locator("[data-fallback-quote-form]")).toBeVisible();
+  await expect(page.locator("[data-fallback-property]")).toHaveValue("Not A Real Building");
+  await expect(page.getByText("Building not verified yet")).toHaveCount(0);
+  await expect(page.getByText("Building not found")).toHaveCount(0);
   await expect(page.locator("[data-line-picker='line']")).toBeVisible();
   await expect(page.getByText("Interior Paint")).toHaveCount(0);
   await shot(page, "phone-unknown-building");
