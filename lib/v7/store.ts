@@ -11,6 +11,10 @@ import {
   type BuildingRow,
   type ComplianceRow,
   type ContactWrite,
+  type DraftFeedbackAction,
+  type DraftFeedbackInsert,
+  type DraftFeedbackRow,
+  type DraftFeedbackStat,
   type JsonObject,
   type MessageRow,
   type OutboxRow,
@@ -109,6 +113,8 @@ export type V7Store = {
   insertException(row: ExceptionInsert): Promise<void>;
   insertOpsEvent(row: OpsEventInsert): Promise<void>;
   listOpsEvents(sinceIso?: string): Promise<OpsEventRow[]>;
+  insertDraftFeedback(row: DraftFeedbackInsert): Promise<void>;
+  listDraftFeedbackBetween(sinceIso: string, untilIso: string): Promise<DraftFeedbackStat[]>;
 };
 
 type MemoryContact = ContactWrite & {
@@ -215,6 +221,8 @@ export function createMemoryStore(): V7Store & {
   quotes: Map<string, JsonObject>;
   attribution: AttributionExportRow[];
   exceptions: ExceptionInsert[];
+  events: OpsEventRow[];
+  feedback: DraftFeedbackRow[];
 } {
   const contacts = new Map<string, MemoryContact>();
   const buildings = new Map<string, BuildingRow>();
@@ -227,6 +235,7 @@ export function createMemoryStore(): V7Store & {
   const attribution: AttributionExportRow[] = [];
   const exceptions: ExceptionInsert[] = [];
   const events: OpsEventRow[] = [];
+  const feedback: DraftFeedbackRow[] = [];
   facts.set("ops.sending_enabled", false);
 
   function safeById(id: string): SafeContact | null {
@@ -492,9 +501,28 @@ export function createMemoryStore(): V7Store & {
         return Date.parse(row.created_at) >= since;
       });
     },
+    async insertDraftFeedback(row) {
+      feedback.push({
+        ...row,
+        id: `fb_${randomUUID()}`,
+        created_at: new Date().toISOString(),
+      });
+    },
+    async listDraftFeedbackBetween(sinceIso, untilIso) {
+      const since = Date.parse(sinceIso);
+      const until = Date.parse(untilIso);
+      if (!Number.isFinite(since) || !Number.isFinite(until)) return [];
+      return feedback
+        .filter((row) => {
+          const at = Date.parse(row.created_at);
+          return Number.isFinite(at) && at >= since && at < until;
+        })
+        .map(feedbackStat)
+        .filter((row): row is DraftFeedbackStat => !!row);
+    },
   };
 
-  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions, events });
+  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions, events, feedback });
 }
 
 type StorageConfig = { origin: string; key: string };
@@ -793,6 +821,65 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
       if (!result.ok || !Array.isArray(result.data)) return [];
       return result.data;
     },
+    async insertDraftFeedback(row) {
+      const result = await rest(`/rest/v1/preppy_draft_feedback`, {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          outbox_id: row.outbox_id,
+          kind: row.kind,
+          action: row.action,
+          subject_changed: row.subject_changed,
+          body_changed: row.body_changed,
+          original_body: row.original_body,
+          final_body: row.final_body,
+          diff: row.diff,
+          chars_added: row.chars_added,
+          chars_removed: row.chars_removed,
+        }),
+      });
+      if (!result.ok) {
+        const error = new Error("draft_feedback_write_failed");
+        (error as { status?: number }).status = result.status;
+        throw error;
+      }
+    },
+    async listDraftFeedbackBetween(sinceIso, untilIso) {
+      const path =
+        `/rest/v1/preppy_draft_feedback?select=kind,action,chars_added,chars_removed,created_at` +
+        `&created_at=gte.${encodeURIComponent(sinceIso)}` +
+        `&created_at=lt.${encodeURIComponent(untilIso)}` +
+        `&order=created_at.asc`;
+      const result = await rest<DraftFeedbackStat[]>(path);
+      if (!result.ok || !Array.isArray(result.data)) {
+        const error = new Error("draft_feedback_read_failed");
+        (error as { status?: number }).status = result.status;
+        throw error;
+      }
+      return result.data.map(feedbackStat).filter((row): row is DraftFeedbackStat => !!row);
+    },
+  };
+}
+
+const FEEDBACK_ACTIONS: readonly DraftFeedbackAction[] = ["approved", "edited", "rejected", "returned"];
+
+function feedbackStat(row: {
+  kind?: string | null;
+  action?: string | null;
+  chars_added?: number | null;
+  chars_removed?: number | null;
+  created_at?: string | null;
+}): DraftFeedbackStat | null {
+  if (!row.action || !FEEDBACK_ACTIONS.includes(row.action as DraftFeedbackAction)) return null;
+  if (!row.created_at) return null;
+  const added = Number(row.chars_added);
+  const removed = Number(row.chars_removed);
+  return {
+    kind: typeof row.kind === "string" && row.kind ? row.kind : null,
+    action: row.action as DraftFeedbackAction,
+    chars_added: Number.isFinite(added) ? added : 0,
+    chars_removed: Number.isFinite(removed) ? removed : 0,
+    created_at: row.created_at,
   };
 }
 

@@ -234,6 +234,35 @@ export type RevenueRow = {
   attribution_json: JsonObject | null;
 };
 
+export type DraftFeedbackAction = "approved" | "edited" | "rejected" | "returned";
+
+export type DraftFeedbackInsert = {
+  outbox_id: string;
+  kind: string | null;
+  action: DraftFeedbackAction;
+  subject_changed: boolean;
+  body_changed: boolean;
+  original_body: string;
+  final_body: string;
+  diff: string;
+  chars_added: number;
+  chars_removed: number;
+};
+
+export type DraftFeedbackRow = DraftFeedbackInsert & {
+  id: string;
+  created_at: string;
+};
+
+/** Counts for the weekly summary. Bodies and diffs stay out of this shape. */
+export type DraftFeedbackStat = {
+  kind: string | null;
+  action: DraftFeedbackAction;
+  chars_added: number;
+  chars_removed: number;
+  created_at: string;
+};
+
 export type ContactWrite = {
   id?: string;
   kind: ContactKind;
