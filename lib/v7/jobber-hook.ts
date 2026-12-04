@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { parseLeadId, parseLeadSourceNotes } from "../leadAttribution";
 import { etDateString } from "../slotRules";
+import { confirmApprovedQuote, confirmPaidInvoice, type BookingJobber } from "./booking-confirmation";
 import { FOUNDING_DEADLINE, foundingMemberBody, reviewRequestBody } from "./copy";
 import { recordOpsEvent } from "./ops-events";
 import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
@@ -21,6 +22,33 @@ export type JobberInvoice = {
   clientEmail: string | null;
   jobId: string | null;
   jobStatus: string | null;
+  scheduledStart?: string | null;
+  buildingName?: string | null;
+  line?: string | null;
+  unit?: string | null;
+  services?: string | null;
+  intro?: boolean;
+  monthly?: boolean;
+  interior?: boolean;
+  offeredSlots?: readonly { start: string; label?: string }[];
+};
+
+export type JobberQuote = {
+  id: string;
+  status: string;
+  total: number | null;
+  clientId: string | null;
+  clientEmail: string | null;
+  jobId: string | null;
+  scheduledStart?: string | null;
+  buildingName?: string | null;
+  line?: string | null;
+  unit?: string | null;
+  services?: string | null;
+  intro?: boolean;
+  monthly?: boolean;
+  interior?: boolean;
+  offeredSlots?: readonly { start: string; label?: string }[];
 };
 
 export type JobberJob = {
@@ -54,6 +82,8 @@ export type JobberSkipReason =
   | "invoice_not_paid"
   | "job_fetch_failed"
   | "job_not_completed"
+  | "quote_fetch_failed"
+  | "quote_not_approved"
   | "unhandled_topic";
 
 export type JobberSkip = {
@@ -63,6 +93,7 @@ export type JobberSkip = {
   status?: number | "graphql_errors" | "missing";
   step?: JobberTokenStep;
   invoiceStatus?: string;
+  quoteStatus?: string;
 };
 
 export type JobberProcessResult = {
@@ -80,6 +111,9 @@ export type JobberReader = {
   paymentInvoiceId?(id: string): Promise<string | JobberResult<string> | null>;
   leadNotes?(clientId: string): Promise<string[] | JobberResult<string[]> | null>;
   visits?(): Promise<JobberVisitRow[] | JobberResult<JobberVisitRow[]>>;
+  quote?(id: string): Promise<JobberQuote | JobberResult<JobberQuote> | null>;
+  ensureVisit?: BookingJobber["ensureVisit"];
+  noteOnJob?: BookingJobber["noteOnJob"];
 };
 
 export type JobberHookDeps = {
@@ -169,6 +203,7 @@ export async function processJobberEvent(
     if (resolved.ok === false) return skip(store, "invoice_fetch_failed", event.topic, itemId, { step: resolved.step, status: resolved.status });
     return settleInvoice(store, jobber, resolved.value, event.topic, event.occurredAt ?? nowIso, nowIso, nowMs, itemId);
   }
+  if (topic.startsWith("QUOTE")) return settleQuote(store, jobber, itemId, event.topic, nowIso, nowMs);
   if (topic.startsWith("JOB")) {
     const job = unwrap(await jobber.job(itemId));
     if (job.ok === false) return skip(store, "job_fetch_failed", event.topic, itemId, { step: job.step, status: job.status });
@@ -211,6 +246,7 @@ async function settlePaid(
   nowIso: string,
   nowMs: number
 ): Promise<JobberProcessResult> {
+  const wasExisting = await clientWasExisting(store, invoice.clientId, invoice.clientEmail);
   const contact = await linkClient(store, invoice.clientId, invoice.clientEmail, nowIso);
   const notes = await readLeadNotes(jobber, invoice.clientId);
   const attribution = attributionFrom(contact, notes);
@@ -250,7 +286,48 @@ async function settlePaid(
     detail: { invoiceId: invoice.id, created: review, duplicate: revenue === "duplicate" },
   });
   const founding = await stageFounding(store, contact, jobKey, invoice.clientEmail, nowIso, nowMs);
+  try {
+    await confirmPaidInvoice(store, jobber, invoice, contact, wasExisting, nowMs);
+  } catch {
+    await recordOpsEvent(store, { source: "booking", kind: "confirmation_drafted", ok: false, detail: { invoiceId: invoice.id } });
+  }
   return { revenue, review, founding, skip: null };
+}
+
+async function settleQuote(
+  store: V7Store,
+  jobber: JobberReader,
+  quoteId: string,
+  topic: string | null,
+  nowIso: string,
+  nowMs: number
+): Promise<JobberProcessResult> {
+  if (!jobber.quote) return skip(store, "quote_fetch_failed", topic, quoteId, { step: "graphql", status: "missing" });
+  const read = unwrap(await jobber.quote(quoteId));
+  if (read.ok === false) return skip(store, "quote_fetch_failed", topic, quoteId, { step: read.step, status: read.status });
+  if (!quoteApproved(read.value.status)) {
+    return skip(store, "quote_not_approved", topic, quoteId, { quoteStatus: read.value.status });
+  }
+  const wasExisting = await clientWasExisting(store, read.value.clientId, read.value.clientEmail);
+  const contact = await linkClient(store, read.value.clientId, read.value.clientEmail, nowIso);
+  try {
+    await confirmApprovedQuote(store, jobber, read.value, contact, wasExisting, nowMs);
+  } catch {
+    await recordOpsEvent(store, { source: "booking", kind: "confirmation_drafted", ok: false, detail: { quoteId } });
+  }
+  return { revenue: "skipped", review: false, founding: false, skip: null };
+}
+
+function quoteApproved(status: string): boolean {
+  const value = status.toLowerCase();
+  return value === "approved" || value === "accepted" || value === "converted";
+}
+
+async function clientWasExisting(store: V7Store, clientId: string | null, email: string | null): Promise<boolean> {
+  const byJobber = clientId ? await store.findContactByJobberId(clientId) : null;
+  if (byJobber) return byJobber.is_existing_client === true;
+  const byEmail = email ? await store.findContactByEmail(email) : null;
+  return byEmail?.is_existing_client === true;
 }
 
 async function linkClient(store: V7Store, clientId: string | null, email: string | null, nowIso: string): Promise<SafeContact | null> {
@@ -428,12 +505,13 @@ async function skip(
   reason: JobberSkipReason,
   topic: string | null,
   itemId: string | null,
-  extra?: { status?: JobberFailure["status"]; step?: JobberTokenStep; invoiceStatus?: string }
+  extra?: { status?: JobberFailure["status"]; step?: JobberTokenStep; invoiceStatus?: string; quoteStatus?: string }
 ): Promise<JobberProcessResult> {
   const row: JobberSkip = { reason, topic, itemId };
   if (extra?.status != null) row.status = extra.status;
   if (extra?.step) row.step = extra.step;
   if (extra?.invoiceStatus != null) row.invoiceStatus = extra.invoiceStatus;
+  if (extra?.quoteStatus != null) row.quoteStatus = extra.quoteStatus;
   await recordOpsEvent(store, { source: "jobber", kind: "skip", ok: false, detail: skipDetail(row) });
   return { revenue: "skipped", review: false, founding: false, skip: row };
 }
@@ -443,6 +521,7 @@ function skipDetail(row: JobberSkip): JsonObject {
   if (row.status != null) detail.status = row.status;
   if (row.step) detail.step = row.step;
   if (row.invoiceStatus != null) detail.invoiceStatus = row.invoiceStatus;
+  if (row.quoteStatus != null) detail.quoteStatus = row.quoteStatus;
   return detail;
 }
 

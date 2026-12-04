@@ -1,6 +1,9 @@
 import { waitUntil } from "@vercel/functions";
 
 import { handleJobberBooking, type JobberEnv } from "../../../../lib/jobberBooking";
+import { confirmWidgetBooking } from "../../../../lib/v7/booking-confirmation";
+import { jobberReaderFromEnv } from "../../../../lib/v7/jobber-client";
+import { createPostgrestStore } from "../../../../lib/v7/store";
 
 export const runtime = "nodejs";
 
@@ -22,6 +25,8 @@ function readEnv(): JobberEnv {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const store = createPostgrestStore(process.env, fetch);
+  const jobber = jobberReaderFromEnv(process.env, fetch, store);
   return handleJobberBooking(request, {
     env: readEnv(),
     fetch,
@@ -29,5 +34,10 @@ export async function POST(request: Request): Promise<Response> {
     log: (line) => {
       console.log(line);
     },
+    confirm: store
+      ? async (booking) => {
+          await confirmWidgetBooking(store, jobber, booking, Date.now());
+        }
+      : undefined,
   });
 }
