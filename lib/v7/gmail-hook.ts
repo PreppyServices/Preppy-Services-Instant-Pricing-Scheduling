@@ -41,7 +41,7 @@ export type GmailHookDeps = {
   store: V7Store;
   gmail: GmailMailboxClient;
   waitUntil?: (promise: Promise<unknown>) => void;
-  fetchJwks?: () => Promise<Jwk[]>;
+  fetchJwks?: (kid?: string) => Promise<Jwk[]>;
 };
 
 const ALLOWED = new Set(["info@preppyservices.com", "info@preprock.com", "gaby@preppyservices.com"]);
@@ -187,8 +187,13 @@ export async function verifyPubSubJwt(
   if (deps.serviceAccount) {
     if (payload.email_verified !== true || payload.email !== deps.serviceAccount) return false;
   }
-  if (!deps.fetchJwks || !header.kid) return false;
-  const keys = await deps.fetchJwks();
+  if (!deps.fetchJwks || typeof header.kid !== "string" || !header.kid) return false;
+  let keys: Jwk[];
+  try {
+    keys = await deps.fetchJwks(header.kid);
+  } catch {
+    return false;
+  }
   const jwk = keys.find((key) => key.kid === header.kid && key.kty === "RSA");
   if (!jwk) return false;
   const verifier = createVerify("RSA-SHA256");
