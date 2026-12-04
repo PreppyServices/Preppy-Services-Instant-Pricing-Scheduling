@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-scheduling-unavailable",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Request for Sample COI",
+    "body": "Hello,\n\nUnfortunately, December is extremely busy and we will not be available to set up any meeting. You are more than welcome to send us any information and literature.\n\nPlease find sample COI attached.\n\nSample Manager\nOceana Bal Harbour",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

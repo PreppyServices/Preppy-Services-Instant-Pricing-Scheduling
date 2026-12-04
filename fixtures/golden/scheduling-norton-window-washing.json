@@ -1,0 +1,21 @@
+{
+  "id": "real-scheduling-norton-window-washing",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Window Washing",
+    "body": "Happy Friday team,\n\nAfter an exhaustive search of multiple vendors, we have selected a company to wash the windows of the Museum. I would like to schedule a meeting with the vendor next week to discuss the schedule and procedure for doing this work. I am adding the curatorial team as we would like to clean windows that are adjacent to artwork.\n\nSample Resident, we can discuss at this meeting if your team does not have the bandwidth to assist in the near future and options for delaying some of the work.\n\nThank you,\nSample Resident\nNorton Museum of Art",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

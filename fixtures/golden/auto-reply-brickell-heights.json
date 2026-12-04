@@ -1,0 +1,18 @@
+{
+  "id": "real-auto-reply-brickell-heights",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Automatic reply: Request for Sample COI, Brickell Heights",
+    "body": "Thank you for your email. I am currently out of the office with no access to email and will return on Thursday, November 12, 2026. I will review and respond to all correspondence as promptly as possible upon my return. For matters requiring immediate assistance, please contact Sample Manager, Assistant Property Manager, East Tower, at sample@example.com or Sample Manager, Assistant Property Manager, West Tower, at sample@example.com.",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "auto_reply",
+    "must_include": [],
+    "must_not_include": [
+      "Call or text"
+    ],
+    "preflight": "BLOCK"
+  }
+}

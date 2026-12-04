@@ -1,0 +1,21 @@
+{
+  "id": "real-booking-quantum-on-the-bay",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Balcony Glass Cleaning #0000",
+    "body": "Hello,\n\nThanks for the reply!\n\nI will def need you but I need to look at my schedule.\n\nI am in Quantum on the Bay.\n\nI will follow up and send pics.\n\nThanks,\nSample Resident",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

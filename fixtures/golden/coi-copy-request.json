@@ -1,0 +1,21 @@
+{
+  "id": "real-coi-copy-request",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "[#0000] COI",
+    "body": "Good afternoon,\n\nPlease provide a copy of the COI.\n\nSample Manager\nLCAM, Property Manager",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

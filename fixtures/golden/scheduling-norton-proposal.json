@@ -1,0 +1,21 @@
+{
+  "id": "real-scheduling-norton-proposal",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Norton Museum Proposal and Scheduling",
+    "body": "Hi Sample Resident,\n\nAttached are the proposal and Terms of Service for the Norton Museum project. Please return the signed documents and submit the deposit so I can reserve the project for the week of October 12.\n\nIf an earlier opening becomes available, I will let you know.\n\nThank you,\nSample Resident",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

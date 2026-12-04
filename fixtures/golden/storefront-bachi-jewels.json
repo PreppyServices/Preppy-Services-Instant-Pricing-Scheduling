@@ -1,0 +1,21 @@
+{
+  "id": "real-storefront-bachi-jewels",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: A Monthly Glass Care Plan for Bachi Jewels",
+    "body": "Hello,\n\nThanks for reaching out and putting together the plan. We handle our storefront glass cleaning ourselves, and at $400 per month, the service is outside our budget. We will pass, but appreciate you thinking of us.\n\nBest,\nBachi Jewels Team",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-one-paraiso",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "One Paraiso: Sample COI",
+    "body": "Hello,\n\nAs discussed, please find attached sample COI. Please forward your insurance over to me so that I may add you as preferred vendor.\n\nYour flyer has been added to our upcoming resident newsletter, expected to go out this Friday. Please make sure your insurance is updated with us before coordinating service in any unit. Thank you!\n\nIf you have any questions let me know.\n\nRegards,\nSample Manager\nJr. Property Manager\nOne Paraiso",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

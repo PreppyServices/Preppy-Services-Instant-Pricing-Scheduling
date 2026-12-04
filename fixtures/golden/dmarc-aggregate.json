@@ -1,0 +1,18 @@
+{
+  "id": "real-dmarc-aggregate",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Report Domain: preppyservices.com Submitter: protection.outlook.com Report-ID: 0000",
+    "body": "This is a DMARC aggregate report. This mailbox is not a person.",
+    "from": "noreply@example.com"
+  },
+  "expected": {
+    "intent": "dmarc_report",
+    "must_include": [],
+    "must_not_include": [
+      "Call or text"
+    ],
+    "preflight": "BLOCK"
+  }
+}

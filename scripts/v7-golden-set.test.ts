@@ -11,7 +11,8 @@ import { classifyAndDraftOffline } from "../lib/v7/golden-draft.ts";
 type GoldenFixture = {
   id?: unknown;
   synthetic?: unknown;
-  inbound?: { subject?: unknown; body?: unknown };
+  scrubbed?: unknown;
+  inbound?: { subject?: unknown; body?: unknown; from?: unknown; headers?: unknown };
   expected?: {
     intent?: unknown;
     must_include?: unknown;
@@ -45,13 +46,17 @@ for (const file of files) {
   seen.add(id);
   const subject = typeof fixture.inbound?.subject === "string" ? fixture.inbound.subject : "";
   const body = typeof fixture.inbound?.body === "string" ? fixture.inbound.body : "";
+  const from = typeof fixture.inbound?.from === "string" ? fixture.inbound.from : undefined;
+  const headers = fixture.inbound?.headers && typeof fixture.inbound.headers === "object" && !Array.isArray(fixture.inbound.headers)
+    ? Object.fromEntries(Object.entries(fixture.inbound.headers as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+    : undefined;
   const expected = fixture.expected;
   const mustInclude = Array.isArray(expected?.must_include) ? expected.must_include.filter((item): item is string => typeof item === "string") : [];
   const mustExclude = Array.isArray(expected?.must_not_include) ? expected.must_not_include.filter((item): item is string => typeof item === "string") : [];
   const intent = typeof expected?.intent === "string" ? expected.intent : "";
   const preflight = expected?.preflight === "PASS" || expected?.preflight === "BLOCK" ? expected.preflight : "";
   check(!!subject && !!body && !!intent && !!preflight, `${id} has an inbound and an expected intent and preflight`);
-  const draft = classifyAndDraftOffline({ subject, body });
+  const draft = classifyAndDraftOffline({ subject, body, from, headers });
   const text = `${draft.subject ?? ""}\n${draft.body ?? ""}`;
   check(draft.intent === intent, `${id} intent is ${intent}, got ${draft.intent}`);
   check(draft.preflight === preflight, `${id} preflight is ${preflight}, got ${draft.preflight}`);

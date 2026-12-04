@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-50-biscayne",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "RE: Request for Sample COI",
+    "body": "Good morning,\n\nPlease see the attached sample COI outlining the Association's insurance requirements.\n\nKindly provide it to your insurance agent so they can prepare the certificates accordingly.\n\nBest Regards,\nSample Manager\nResidents Coordinator\n50 Biscayne Condominium Association, Inc",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

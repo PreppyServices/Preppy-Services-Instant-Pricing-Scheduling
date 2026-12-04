@@ -1,0 +1,21 @@
+{
+  "id": "real-storefront-rosa-negra",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: A Monthly Glass Care Plan for Rosa Negra Miami",
+    "body": "Hello,\n\nThank you for contacting us. We will forward your request to the appropriate department. If they are interested, they will contact you directly.\n\nKind Regards,\nSample Manager",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

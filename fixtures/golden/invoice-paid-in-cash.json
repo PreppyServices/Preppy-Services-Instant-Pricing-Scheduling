@@ -1,0 +1,21 @@
+{
+  "id": "real-invoice-paid-in-cash",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Your invoice from Preppy Services is 3 days overdue",
+    "body": "Hello I received this invoice again I paid it in cash the other day",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

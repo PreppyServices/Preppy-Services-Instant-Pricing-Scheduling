@@ -1,0 +1,21 @@
+{
+  "id": "real-storefront-mitrani-art",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: A Cleaner First Impression for Mitrani Art",
+    "body": "Hi,\n\nThank you so much for reaching out and for your interest in Mitrani Art!\n\nWe already have a company handling our cleaning services, but we really appreciate you thinking of us and taking the time to put together a proposal.\n\nWishing you all the best!\n\nBest,\nSample Resident",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}
