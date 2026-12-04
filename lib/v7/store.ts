@@ -61,10 +61,24 @@ export type ExceptionInsert = {
   detail_json: JsonObject;
 };
 
+export const JOBBER_OAUTH_FACT = "ops.jobber_oauth";
+
+/** Facts the editor must not render or save. The send switch stays false. The Jobber fact holds tokens. */
+export function editorLockedFact(key: string): boolean {
+  return key === "ops.sending_enabled" || key === JOBBER_OAUTH_FACT;
+}
+
+export type JobberOAuthFact = {
+  refresh_token: string;
+  access_token: string;
+  expires_at: string;
+};
+
 export type V7Store = {
   sendingEnabled(): Promise<boolean>;
   getFact(key: string): Promise<unknown>;
   upsertUnlockedFact(key: string, category: string, value: unknown, sourceDoc: string): Promise<void>;
+  upsertJobberOAuth(value: JobberOAuthFact): Promise<void>;
   findContactByEmail(email: string): Promise<SafeContact | null>;
   findContactByPhone(phone: string): Promise<SafeContact | null>;
   findContactByJobberId(jobberClientId: string): Promise<SafeContact | null>;
@@ -228,8 +242,15 @@ export function createMemoryStore(): V7Store & {
       return facts.has(key) ? facts.get(key) : null;
     },
     async upsertUnlockedFact(key, _category, value) {
-      if (key === "ops.sending_enabled") return;
+      if (editorLockedFact(key)) return;
       facts.set(key, value);
+    },
+    async upsertJobberOAuth(value) {
+      facts.set(JOBBER_OAUTH_FACT, {
+        refresh_token: value.refresh_token,
+        access_token: value.access_token,
+        expires_at: value.expires_at,
+      });
     },
     async findContactByEmail(email) {
       const wanted = email.trim().toLowerCase();
@@ -528,11 +549,29 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
       return row ? row.value_json ?? null : null;
     },
     async upsertUnlockedFact(key, category, value, sourceDoc) {
-      if (key === "ops.sending_enabled") return;
+      if (editorLockedFact(key)) return;
       await rest(`/rest/v1/preppy_facts?on_conflict=key`, {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({ key, category, value_json: value, source_doc: sourceDoc }),
+      });
+    },
+    async upsertJobberOAuth(value) {
+      // locked_at stays null. Jobber rotates the refresh token, and PostgREST
+      // cannot set preppy.fact_unlock. The editor lock is editorLockedFact.
+      await rest(`/rest/v1/preppy_facts?on_conflict=key`, {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          key: JOBBER_OAUTH_FACT,
+          category: "ops",
+          value_json: {
+            refresh_token: value.refresh_token,
+            access_token: value.access_token,
+            expires_at: value.expires_at,
+          },
+          source_doc: "v7 jobber bridge oauth",
+        }),
       });
     },
     async findContactByEmail(email) {

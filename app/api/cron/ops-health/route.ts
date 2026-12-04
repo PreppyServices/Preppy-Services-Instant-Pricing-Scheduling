@@ -14,6 +14,7 @@ export async function GET(request: Request): Promise<Response> {
   return handleOpsHealth(request, {
     cronSecret: process.env.CRON_SECRET,
     store,
+    env: process.env,
     gmail: gmailClientFromEnv(process.env, fetch),
   });
 }

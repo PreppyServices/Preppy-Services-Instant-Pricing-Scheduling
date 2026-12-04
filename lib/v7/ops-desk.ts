@@ -118,7 +118,7 @@ export async function handleOpsQueue(request: Request, deps: OpsDeps): Promise<R
   const cards = await Promise.all([...pending, ...approved].map((row) => cardFor(deps.store, row)));
   const compliance = await deps.store.listOpenCompliance();
   const nowMs = deps.nowMs ?? Date.now();
-  const health = await collectHealthReport(deps.store, nowMs);
+  const health = await collectHealthReport(deps.store, nowMs, deps.env);
   const humanReplies = (await deps.store.listMessages())
     .filter((row) => row.direction === "inbound" && row.is_real_human === true)
     .filter((row) => !isRecord(row.parser_json) || row.parser_json.type !== "followup_clock")
@@ -135,6 +135,7 @@ export async function handleOpsQueue(request: Request, deps: OpsDeps): Promise<R
     compliance: compliance.map(complianceCard),
     humanReplies,
     gmailWatch: { daysLeft: health.daysLeft, alert: health.alert },
+    jobberConnected: health.jobberConnected,
   }));
 }
 

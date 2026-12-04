@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
   return handleJobberHook(replay, {
     env: { JOBBER_WEBHOOK_SECRET: secret },
     store,
-    jobber: jobberReaderFromEnv(process.env, fetch),
+    jobber: jobberReaderFromEnv(process.env, fetch, store),
     waitUntil,
   });
 }
