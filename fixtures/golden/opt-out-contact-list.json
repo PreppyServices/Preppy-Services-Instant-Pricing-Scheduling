@@ -1,0 +1,18 @@
+{
+  "id": "real-opt-out-contact-list",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "RE: Request for Sample COI, Williams Island",
+    "body": "PLEASE TAKE ME OFF YOUR CONTACT LIST",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "opt_out",
+    "must_include": [],
+    "must_not_include": [
+      "Call or text"
+    ],
+    "preflight": "BLOCK"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-st-regis-bal-harbour",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "COI Requirements | St. Regis Bal Harbour",
+    "body": "Good morning,\n\nPlease find attached the updated COI requirements. The certificate holder and additional insured wording must match the attached sample.\n\nShould you have any further inquiries do not hesitate on contacting us.\n\nBest Regards,\nSample Manager\nThe St. Regis Bal Harbour",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

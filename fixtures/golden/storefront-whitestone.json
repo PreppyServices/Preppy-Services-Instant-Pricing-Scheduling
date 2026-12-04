@@ -1,0 +1,21 @@
+{
+  "id": "real-storefront-whitestone",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Window cleaning bid for Whitestone Diamonds",
+    "body": "Yes perfect see you soon",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

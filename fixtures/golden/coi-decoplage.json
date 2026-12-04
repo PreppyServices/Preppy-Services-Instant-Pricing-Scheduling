@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-decoplage",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Request for Sample COI, Decoplage",
+    "body": "Hi Sample Manager,\n\nThank you for your email and COI documentation. We will add it to our records.\n\nWe will speak to the board about communicating to the community your services via flyer.\n\nSample Manager | Director of Operations\nThe Decoplage Condominium",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

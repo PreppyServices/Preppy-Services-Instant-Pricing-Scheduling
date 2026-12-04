@@ -1,0 +1,21 @@
+{
+  "id": "real-test-message",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Tester 234",
+    "body": "Test",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

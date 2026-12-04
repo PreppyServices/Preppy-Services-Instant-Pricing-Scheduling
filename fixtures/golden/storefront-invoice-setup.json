@@ -1,0 +1,21 @@
+{
+  "id": "real-storefront-invoice-setup",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Invoice from Preppy Services - Bi-weekly Storefront Glass Cleaning",
+    "body": "Hello,\n\nMy name is Sample Resident, the accountant for Pari Pari. I received this morning an invoice from you that was dated May 26th. I am not sure why I have not received this before but will make sure it will get paid. We pay all our vendors on Mondays with ACH. Please send me back your bank info so I can set you up. Please send us your invoices now so we can pay you in a timely manner.\n\nThank you,\nSample Resident",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

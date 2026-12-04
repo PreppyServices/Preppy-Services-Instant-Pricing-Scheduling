@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-unit-number-and-service",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Request for Sample COI",
+    "body": "Good afternoon Sample Manager,\n\nThank you for your email. Can you please send me the unit number and type of service? Thank you.\n\nSample Manager, CAM\nProperty Manager\nLe Parc at Brickell Condominium",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

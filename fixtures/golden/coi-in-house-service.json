@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-in-house-service",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Request for Sample COI",
+    "body": "Good morning,\n\nWe have this service in house and a company to clean all exterior balconies. Thank you for your email. I will consider your company in the future if we need it.\n\nSample Manager, CAM\nProperty Manager\nLe Parc at Brickell Condominium",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

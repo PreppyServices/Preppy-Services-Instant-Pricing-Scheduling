@@ -1,0 +1,21 @@
+{
+  "id": "real-vendor-directory-gran-paraiso",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: WINDOW RESTORATION & CLEANING VENDOR | PREPPY SERVICES",
+    "body": "Good morning,\n\nThe certificates look good. I have gone ahead and added you to our vendor directory!\n\nBest,\nSample Manager\nGran Paraiso",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "we received your message",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

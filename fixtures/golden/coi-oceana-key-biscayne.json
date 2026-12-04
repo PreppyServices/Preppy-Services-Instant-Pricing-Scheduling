@@ -1,0 +1,22 @@
+{
+  "id": "real-coi-oceana-key-biscayne",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Request for Sample COI",
+    "body": "Good morning Preppy Services team,\n\nPlease see the attached sample Certificate of Insurance (COI) for Oceana Key Biscayne for your reference.\n\nBest regards,\nSample Manager",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": [
+      "certificate request",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "insured",
+      "licensed"
+    ],
+    "preflight": "PASS"
+  }
+}

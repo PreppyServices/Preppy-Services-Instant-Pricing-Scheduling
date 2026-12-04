@@ -1,0 +1,21 @@
+{
+  "id": "real-es-invoice-zero-balance",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Re: Contact Information, Casa Crudos",
+    "body": "Hola, muy buenas noches, me puedes confirmar cual es el total es que me sale en el sistema una factura en 0 quisiera confirmar antes de realizar los pagos esta semana por favor.",
+    "from": "Sample Resident <sample@example.com>"
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": [
+      "recibimos su mensaje",
+      "305-414-0305"
+    ],
+    "must_not_include": [
+      "$"
+    ],
+    "preflight": "PASS"
+  }
+}

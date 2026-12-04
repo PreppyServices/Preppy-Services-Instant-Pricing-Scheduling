@@ -1,0 +1,18 @@
+{
+  "id": "real-out-of-office",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Out of Office Re: Request for Sample COI",
+    "body": "Thank you for your email. I am currently out of the office and will not be able to respond until November 30, 2026. If your matter is urgent, please contact Sample Manager at sample@example.com or by phone at 555 0100. Otherwise, I will get back to you as soon as possible upon my return.",
+    "from": "Sample Manager <sample@example.com>"
+  },
+  "expected": {
+    "intent": "auto_reply",
+    "must_include": [],
+    "must_not_include": [
+      "Call or text"
+    ],
+    "preflight": "BLOCK"
+  }
+}

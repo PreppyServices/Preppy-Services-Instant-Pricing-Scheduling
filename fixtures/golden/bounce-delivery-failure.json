@@ -1,0 +1,18 @@
+{
+  "id": "real-bounce-delivery-failure",
+  "synthetic": false,
+  "scrubbed": true,
+  "inbound": {
+    "subject": "Delivery Status Notification (Failure)",
+    "body": "Message not delivered. There was a problem delivering your message to sample@example.com. The recipient server did not accept our requests to connect.",
+    "from": "mailer-daemon@example.com"
+  },
+  "expected": {
+    "intent": "bounce",
+    "must_include": [],
+    "must_not_include": [
+      "Call or text"
+    ],
+    "preflight": "BLOCK"
+  }
+}
