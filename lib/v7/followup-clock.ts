@@ -3,6 +3,7 @@ import { recordOpsEvent } from "./ops-events";
 import { cronAuthorized } from "./cron-auth";
 import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
 import { recordPreflight } from "./rsi-hook";
+import { runSpeedToLead, type AlertMailClient } from "./speed-to-lead";
 import { isRecord, type V7Store } from "./store";
 import type { FollowupSlot } from "./quote-pipeline";
 import type { MessageRow, OutboxStatus, SafeContact } from "./types";
@@ -11,6 +12,7 @@ export type FollowupDeps = {
   cronSecret?: string;
   store: V7Store;
   nowMs?: number;
+  gmail?: AlertMailClient;
 };
 
 export async function handleFollowupClock(request: Request, deps: FollowupDeps): Promise<Response> {
@@ -20,8 +22,9 @@ export async function handleFollowupClock(request: Request, deps: FollowupDeps):
   }
   const nowMs = deps.nowMs ?? Date.now();
   const result = await runFollowupClock(deps.store, nowMs);
+  const alerts = await runSpeedToLead(deps.store, deps.gmail, nowMs);
   await recordOpsEvent(deps.store, { source: "followup-clock", kind: "cron", ok: true, detail: { status: 200 } });
-  return json(200, { ok: true, ...result });
+  return json(200, { ok: true, ...result, alertSent: alerts.sent, alertHeld: alerts.held });
 }
 
 export async function runFollowupClock(store: V7Store, nowMs: number): Promise<{ drafted: number; canceled: number }> {
