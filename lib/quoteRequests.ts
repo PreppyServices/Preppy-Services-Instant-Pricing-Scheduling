@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { sanitizeUtmValue, ATTRIBUTION_KEYS, type UtmParams } from "./batchUtm";
+import { readQuoteLeadFields } from "./leadAttribution";
 import { attachQuoteFromEnv, readLeadAttribution } from "./v7/quote-pipeline";
 import {
   FALLBACK_MAX_PHOTO_BYTES,
@@ -107,6 +108,8 @@ type NormalizedLead = {
   lang: PublicLang | null;
   sourcePath: string | null;
   utm: UtmParams;
+  leadId: string | null;
+  referrerHost: string | null;
 };
 
 type StorageConfig = { origin: string; key: string };
@@ -582,6 +585,7 @@ function normalizeLead(data: unknown): { ok: true; value: NormalizedLead } | { o
       lang: parsePublicLang(typeof raw.lang === "string" ? raw.lang : null),
       sourcePath: sourcePath(raw.source_path),
       utm: readLeadAttribution(raw, readUtm(raw.utm)),
+      ...readQuoteLeadFields(raw),
     },
   };
 }
@@ -602,6 +606,17 @@ function readUtm(value: unknown): UtmParams {
     const cleaned = sanitizeUtmValue(typeof raw[key] === "string" ? raw[key] : null);
     if (cleaned) out[key] = cleaned;
   }
+  return out;
+}
+
+function quoteUtmJson(lead: NormalizedLead): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of ATTRIBUTION_KEYS) {
+    const value = lead.utm[key];
+    if (value) out[key] = value;
+  }
+  if (lead.leadId) out.lead_id = lead.leadId;
+  if (lead.referrerHost) out.referrer_host = lead.referrerHost;
   return out;
 }
 
@@ -700,6 +715,8 @@ async function persistLead(input: {
           cadence: lead.cadence,
           utm: lead.utm,
           lang: lead.lang,
+          leadId: lead.leadId,
+          referrerHost: lead.referrerHost,
         },
       });
     } catch {
@@ -881,7 +898,9 @@ async function insertLead(
         similar_lead_flag: input.row.similarLeadFlag,
         related_request_id: input.row.relatedRequestId,
         source_path: input.lead.sourcePath,
-        utm_json: input.lead.utm,
+        utm_json: quoteUtmJson(input.lead),
+        lead_id: input.lead.leadId,
+        referrer_host: input.lead.referrerHost,
         lang: input.lead.lang,
       }),
     });

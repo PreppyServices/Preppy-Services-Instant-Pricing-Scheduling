@@ -3,6 +3,7 @@
 // A job needs a client. This file does not read the calendar feed.
 
 import type { JobberBookingWriteClient, JobberVisitWrite, JobberWriteEnv } from "./jobberBookingWrite";
+import { leadSourceLine } from "./leadAttribution";
 
 const TOKEN_URL = "https://api.getjobber.com/api/oauth/token";
 const GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
@@ -66,7 +67,13 @@ export function visitRecord(visit: JobberVisitWrite): string {
     `Name: ${visit.name}`,
     `Access notes: ${visit.accessNotes}`,
     `Intro: ${visit.intro ? "yes" : "no"}`,
+    leadSourceLine({
+      leadId: visit.leadId,
+      utmSource: visit.leadSource,
+      utmCampaign: visit.leadCampaign,
+    }),
   ]
+    .filter((line) => line.length > 0)
     .join("\n")
     .slice(0, 4000);
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { isTestAttribution } from "../leadAttribution";
 import type { OpsEventInsert, OpsEventRow } from "./ops-events";
 import { type SendClaimBounds } from "./safe-send";
 import { preflightJsonPasses } from "./preflight";
@@ -474,7 +475,7 @@ export function createMemoryStore(): V7Store & {
       return "inserted";
     },
     async listRevenue() {
-      return [...revenue.values()];
+      return [...revenue.values()].filter((row) => !isTestAttribution(row.attribution_json));
     },
     async listAttribution() {
       return attribution.map((row) => ({ ...row }));
@@ -777,7 +778,7 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
     },
     async listRevenue() {
       const result = await rest<RevenueRow[]>(`/rest/v1/preppy_revenue_events?select=*&order=created_at.asc`);
-      return result.data ?? [];
+      return (result.data ?? []).filter((row) => !isTestAttribution(row.attribution_json));
     },
     async listAttribution() {
       const result = await rest<AttributionExportRow[]>(

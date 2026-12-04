@@ -1,4 +1,5 @@
 import { ATTRIBUTION_KEYS, sanitizeUtmValue, type UtmParams } from "../batchUtm";
+import { leadSourceLine } from "../leadAttribution";
 import { coiHoldBody, followupBody } from "./copy";
 import { hashesForSubmit, normalizeEmail, toE164 } from "./hashes";
 import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
@@ -24,6 +25,8 @@ export type QuoteBackboneLead = {
   cadence: string;
   utm: UtmParams;
   lang: string | null;
+  leadId?: string | null;
+  referrerHost?: string | null;
 };
 
 export type QuoteBackboneInput = {
@@ -31,7 +34,11 @@ export type QuoteBackboneInput = {
   lead: QuoteBackboneLead;
   requestId: string;
   nowMs: number;
-  createJobberRequest?: (input: { requestId: string; lead: QuoteBackboneLead; contactId: string | null }) => Promise<void>;
+  createJobberRequest?: (input: {
+    requestId: string;
+    lead: QuoteBackboneLead;
+    contactId: string | null;
+  }) => Promise<void | string | null>;
 };
 
 export async function attachQuoteBackbone(input: QuoteBackboneInput): Promise<{
@@ -54,14 +61,21 @@ export async function attachQuoteBackbone(input: QuoteBackboneInput): Promise<{
   }
   if (input.createJobberRequest) {
     try {
-      await input.createJobberRequest({ requestId: input.requestId, lead: input.lead, contactId: fresh?.id ?? null });
+      const jobberClientId = await input.createJobberRequest({
+        requestId: input.requestId,
+        lead: input.lead,
+        contactId: fresh?.id ?? null,
+      });
+      if (typeof jobberClientId === "string" && jobberClientId && fresh) {
+        await input.store.updateContact(fresh.id, { jobber_client_id: jobberClientId });
+      }
     } catch {
       // A missing Jobber token or a provider error must not fail the visitor.
     }
   }
   const followups = await scheduleFollowups(input.store, fresh, input.lead, input.requestId, input.nowMs);
   const previous = isRecord(input.lead.utm) ? { ...input.lead.utm } : {};
-  await input.store.patchQuoteUtm(input.requestId, {
+  const patched: JsonObject = {
     ...previous,
     ...hashesForSubmit({
       email: input.lead.contactKind === "email" ? input.lead.contact : null,
@@ -74,7 +88,10 @@ export async function attachQuoteBackbone(input: QuoteBackboneInput): Promise<{
     })),
     v7_vendor_status: building?.vendor_status ?? "unmatched",
     v7_booking_date: null,
-  });
+  };
+  if (input.lead.leadId) patched.lead_id = input.lead.leadId;
+  if (input.lead.referrerHost) patched.referrer_host = input.lead.referrerHost;
+  await input.store.patchQuoteUtm(input.requestId, patched);
   return { contactId: fresh?.id ?? null, vendorStatus: building?.vendor_status ?? null, hold, followups };
 }
 
@@ -98,6 +115,8 @@ async function upsertLeadContact(store: V7Store, lead: QuoteBackboneLead, reques
     quote_request_id: requestId,
     captured_at: nowIso,
   };
+  if (lead.leadId) attribution.lead_id = lead.leadId;
+  if (lead.referrerHost) attribution.referrer_host = lead.referrerHost;
   if (!existing) {
     try {
       return await store.insertContact({
@@ -271,17 +290,30 @@ export async function createQuoteJobberRequest(
   fetchImpl: typeof fetch,
   env: JobberEnv,
   input: { requestId: string; lead: QuoteBackboneLead }
-): Promise<void> {
-  if (!jobberRequestConfigured(env)) return;
+): Promise<string | null> {
+  if (!jobberRequestConfigured(env)) return null;
   const token = await jobberAccessToken(fetchImpl, env);
-  if (!token) return;
+  if (!token) return null;
   const version = env.JOBBER_API_VERSION?.trim() || "2025-04-16";
   const clientId = await jobberClientId(fetchImpl, token, version, input.lead);
-  if (!clientId) return;
+  if (!clientId) return null;
   const title = `Quote ${input.requestId} ${input.lead.property}`.replace(/\s+/g, " ").slice(0, 240);
-  await jobberGraphql(fetchImpl, token, version, `mutation RequestCreate($input: RequestCreateInput!) {
+  const created = await jobberGraphql(fetchImpl, token, version, `mutation RequestCreate($input: RequestCreateInput!) {
     requestCreate(input: $input) { request { id } userErrors { message } }
   }`, { input: { clientId, title } });
+  const payload = created?.requestCreate as { request?: { id?: string }; userErrors?: unknown[] } | undefined;
+  const requestId = payload?.request?.id ?? "";
+  const line = leadSourceLine({
+    leadId: input.lead.leadId,
+    utmSource: input.lead.utm.utm_source,
+    utmCampaign: input.lead.utm.utm_campaign,
+  });
+  if (requestId && line && (!payload?.userErrors || payload.userErrors.length === 0)) {
+    await jobberGraphql(fetchImpl, token, version, `mutation RequestNote($requestId: EncodedId!, $input: RequestCreateNoteInput!) {
+      requestCreateNote(requestId: $requestId, input: $input) { requestNote { id } userErrors { message } }
+    }`, { requestId, input: { message: line } });
+  }
+  return clientId;
 }
 
 async function jobberClientId(fetchImpl: typeof fetch, token: string, version: string, lead: QuoteBackboneLead): Promise<string | null> {

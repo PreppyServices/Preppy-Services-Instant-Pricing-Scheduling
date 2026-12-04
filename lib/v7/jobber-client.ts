@@ -189,6 +189,11 @@ export function jobberReaderFromEnv(env: JobberClientEnv, fetchImpl: typeof fetc
       if (!job) return { ok: false, step: "graphql", status: "graphql_errors" };
       return { ok: true, value: job };
     },
+    leadNotes: async (id) => {
+      const data = await graphql(LEAD_NOTES_QUERY, { id });
+      if (data.ok === false) return data;
+      return { ok: true, value: leadNoteMessages(data.value) };
+    },
     paymentInvoiceId: async (id) => {
       const data = await graphql(PAYMENT_QUERY, { id });
       if (data.ok === false) return data;
@@ -270,6 +275,18 @@ const JOB_QUERY = `query Job($id: EncodedId!) {
 }`;
 
 // PAYMENT_CREATE and PAYMENT_UPDATE itemId values are payment EncodedIds.
+const LEAD_NOTES_QUERY = `query ClientLeadNotes($id: EncodedId!) {
+  client(id: $id) {
+    requests(first: 20) {
+      nodes {
+        notes(first: 10) {
+          nodes { message }
+        }
+      }
+    }
+  }
+}`;
+
 const PAYMENT_QUERY = `query PaymentRecord($id: EncodedId!) {
   paymentRecord(id: $id) {
     id
@@ -288,6 +305,23 @@ async function readTokenJson(response: Response): Promise<{ accessToken: string;
   if (typeof json.refresh_token !== "string" || !json.refresh_token) return null;
   const expiresIn = typeof json.expires_in === "number" && Number.isFinite(json.expires_in) ? json.expires_in : DEFAULT_EXPIRES_IN;
   return { accessToken: json.access_token, refreshToken: json.refresh_token, expiresIn };
+}
+
+export function leadNoteMessages(data: unknown): string[] {
+  const messages: string[] = [];
+  collectLeadMessages(data, messages, 0);
+  return messages;
+}
+
+function collectLeadMessages(value: unknown, messages: string[], depth: number): void {
+  if (depth > 8 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectLeadMessages(item, messages, depth + 1);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.message === "string" && record.message.includes("Lead source:")) messages.push(record.message);
+  for (const item of Object.values(record)) collectLeadMessages(item, messages, depth + 1);
 }
 
 function invoiceFrom(data: GraphqlData): JobberInvoice | null {

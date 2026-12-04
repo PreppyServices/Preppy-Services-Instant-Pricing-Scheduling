@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { relayToGaby, scheduleRelay, type GabyRelayEnv } from "./gabyRelay";
+import { leadSourceLine, readBookingLead } from "./leadAttribution";
 import { isHolidayBlackoutDate, isHolidayBlackoutIso } from "./slotRules";
 import {
   attemptConfirmedJobberWrite,
@@ -80,6 +81,9 @@ type ParsedBooking = {
   services: string;
   accessNotes: string;
   utm: Record<string, string>;
+  leadId: string | null;
+  leadSource: string | null;
+  leadCampaign: string | null;
 };
 
 type ClientNode = {
@@ -282,6 +286,7 @@ function parseBooking(data: unknown): ParsedBooking | null {
     services: trimText(raw.services, 200),
     accessNotes: trimText(raw.accessNotes, 1000),
     utm,
+    ...readBookingLead(raw),
   };
 }
 
@@ -313,6 +318,9 @@ function writeSource(booking: ParsedBooking): BookingWriteSource {
     notes: booking.notes,
     accessNotes: booking.accessNotes,
     intro: booking.intro,
+    leadId: booking.leadId,
+    leadSource: booking.leadSource,
+    leadCampaign: booking.leadCampaign,
   };
 }
 
@@ -491,6 +499,11 @@ function noteMessage(booking: ParsedBooking): string {
     `Email: ${booking.email}`,
     `Notes: ${booking.notes}`,
     utm ? `UTM: ${utm}` : "",
+    leadSourceLine({
+      leadId: booking.leadId,
+      utmSource: booking.leadSource,
+      utmCampaign: booking.leadCampaign,
+    }),
   ]
     .filter((line) => line.length > 0)
     .join("\n")
