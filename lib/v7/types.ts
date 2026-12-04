@@ -1,0 +1,243 @@
+// Column shapes for the live preppy-crm-prod tables and read views.
+// preppy_contacts_safe adds suppressed_codes and legacy_parity_active and
+// strips first_touch_json.ops.internal_suppression_note.
+// preppy_paid_attribution_export has no raw email or phone columns.
+
+export const SAFE_CONTACT_COLUMNS = [
+  "id",
+  "kind",
+  "display_name",
+  "email_normalized",
+  "phone_e164",
+  "whatsapp_wa_id",
+  "imessage_handle",
+  "lang",
+  "building_id",
+  "unit_number",
+  "is_existing_client",
+  "membership_status",
+  "jobber_client_id",
+  "qbo_customer_id",
+  "first_touch_json",
+  "first_quote_request_id",
+  "suppressed_at",
+  "suppressed_reason",
+  "created_at",
+  "updated_at",
+  "suppressed_codes",
+  "legacy_parity_active",
+] as const;
+
+export const ATTRIBUTION_EXPORT_COLUMNS = [
+  "order_id",
+  "invoice_id",
+  "gclid",
+  "fbclid",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "hashed_email",
+  "hashed_email_meta",
+  "hashed_phone",
+  "hashed_phone_meta",
+  "conversion_value",
+  "currency",
+  "conversion_time",
+  "building_slug",
+  "contact_kind",
+  "service_line",
+  "event_source",
+  "data_manager_ready",
+] as const;
+
+export const INTERNAL_NOTE_KEY = "internal_suppression_note";
+
+export type ContactKind =
+  | "resident"
+  | "property_manager"
+  | "storefront"
+  | "commercial"
+  | "vendor"
+  | "producer"
+  | "other";
+
+export type VendorStatus = "not_started" | "packet_sent" | "pending" | "approved" | "rejected" | "paused";
+
+export type OutboxStatus = "draft" | "preflight_failed" | "ready_for_joe" | "approved" | "sent" | "canceled";
+
+export type MessageChannel =
+  | "gmail"
+  | "google_voice"
+  | "whatsapp_business"
+  | "imessage"
+  | "whatsapp_personal_manual"
+  | "web_form";
+
+export type ParsedIntent =
+  | "yes"
+  | "member"
+  | "photos"
+  | "weekly"
+  | "every_2_weeks"
+  | "monthly"
+  | "opt_out"
+  | "which_unit"
+  | "needs_human";
+
+export type RevenueEventType =
+  | "request_created"
+  | "quote_sent"
+  | "quote_approved"
+  | "job_scheduled"
+  | "visit_completed"
+  | "invoice_issued"
+  | "payment_received"
+  | "refund";
+
+export type ServiceLine = "balcony_glass" | "storefront" | "floor" | "other";
+
+export type JsonObject = Record<string, unknown>;
+
+export type SafeContact = {
+  id: string;
+  kind: string | null;
+  display_name: string | null;
+  email_normalized: string | null;
+  phone_e164: string | null;
+  whatsapp_wa_id: string | null;
+  imessage_handle: string | null;
+  lang: string | null;
+  building_id: string | null;
+  unit_number: string | null;
+  is_existing_client: boolean | null;
+  membership_status: string | null;
+  jobber_client_id: string | null;
+  qbo_customer_id: string | null;
+  first_touch_json: JsonObject | null;
+  first_quote_request_id: string | null;
+  suppressed_at: string | null;
+  suppressed_reason: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  suppressed_codes: string[] | null;
+  legacy_parity_active: boolean | null;
+};
+
+export type AttributionExportRow = {
+  order_id: string | null;
+  invoice_id: string | null;
+  gclid: string | null;
+  fbclid: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  hashed_email: string | null;
+  hashed_email_meta: string | null;
+  hashed_phone: string | null;
+  hashed_phone_meta: string | null;
+  conversion_value: number | null;
+  currency: string | null;
+  conversion_time: string | null;
+  building_slug: string | null;
+  contact_kind: string | null;
+  service_line: string | null;
+  event_source: string | null;
+  data_manager_ready: boolean | null;
+};
+
+export type BuildingRow = {
+  id: string;
+  name: string;
+  vendor_status: VendorStatus;
+};
+
+export type OutboxRow = {
+  id: string;
+  channel: string;
+  recipient: string;
+  sender: string | null;
+  subject: string | null;
+  body: string;
+  attachments_json: unknown[];
+  status: OutboxStatus;
+  preflight_report_json: JsonObject | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  kind: string | null;
+  contact_id: string | null;
+  source_message_id: string | null;
+  dedupe_key: string | null;
+  send_after: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  provider_message_id: string | null;
+  last_error: string | null;
+};
+
+export type MessageRow = {
+  id: string;
+  channel: MessageChannel;
+  direction: "inbound" | "outbound";
+  provider_message_id: string;
+  thread_key: string | null;
+  mailbox: string | null;
+  contact_id: string | null;
+  from_handle: string | null;
+  to_handle: string | null;
+  body_text: string | null;
+  received_at: string;
+  is_real_human: boolean | null;
+  parsed_intent: ParsedIntent | null;
+  parser_json: JsonObject | null;
+  outbox_id: string | null;
+  handled_at: string | null;
+  created_at: string;
+};
+
+export type ComplianceRow = {
+  id: string;
+  item_type: string;
+  subject: string;
+  building_id: string | null;
+  vendor_name: string | null;
+  status: string;
+  owner_agent: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RevenueRow = {
+  id: string;
+  source: "jobber" | "qbo" | "manual";
+  source_event_id: string;
+  event_type: RevenueEventType;
+  occurred_at: string;
+  contact_id: string | null;
+  building_id: string | null;
+  service_line: ServiceLine | null;
+  amount_usd: number | null;
+  jobber_client_id: string | null;
+  jobber_job_id: string | null;
+  jobber_invoice_id: string | null;
+  attribution_json: JsonObject | null;
+};
+
+export type ContactWrite = {
+  id?: string;
+  kind: ContactKind;
+  display_name?: string | null;
+  email_normalized?: string | null;
+  phone_e164?: string | null;
+  lang?: "en" | "es";
+  building_id?: string | null;
+  unit_number?: string | null;
+  is_existing_client?: boolean;
+  jobber_client_id?: string | null;
+  first_touch_json?: JsonObject | null;
+  first_quote_request_id?: string | null;
+  suppressed_at?: string | null;
+  suppressed_reason?: string | null;
+};

@@ -1,0 +1,67 @@
+# V7 webhook activation checklist
+
+Nothing in this list sends a customer message by itself. `preppy_facts.ops.sending_enabled` is locked at `false`. `/api/ops/send` stays fail closed until that JSON value is exactly `true`.
+
+## Already true in production
+
+- Supabase project `preppy-crm-prod` has the nine tables and the read views `preppy_contacts_safe` and `preppy_paid_attribution_export`.
+- `ops.sending_enabled` exists, is locked, and its `value_json` is `false`.
+- Lightweight git tag `pre-v7-webhook-backbone-2026-12-03` points at `7d967b55739ff1889a42fb1c7945ab1867ee1184`.
+
+## Vercel environment
+
+Set these on the quote project for Production. Leave Preview without the owner password if you do not want the desk on preview URLs.
+
+| Name | Used by |
+| --- | --- |
+| `SUPABASE_URL` | Every writer. Already required for quotes. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only. Never expose it to the browser. |
+| `OPS_OWNER_PASSWORD` | `/ops/login` |
+| `OPS_OWNER_SESSION_SECRET` | Signed httpOnly owner cookie |
+| `CRON_SECRET` | Vercel Cron `Authorization: Bearer` |
+| `GMAIL_PUBSUB_WEBHOOK_SECRET` | Shared secret accepted by `POST /api/hooks/gmail` |
+| `GMAIL_PUBSUB_AUDIENCE` | OIDC `aud` for the Pub/Sub push token |
+| `GMAIL_PUBSUB_SERVICE_ACCOUNT` | Push identity email, must be verified on the token |
+| `GMAIL_PUBSUB_TOPIC` | Full topic name `projects/.../topics/preppy-gmail-events` |
+| `GMAIL_OAUTH_CLIENT_ID` | Gmail watch, history, and send |
+| `GMAIL_OAUTH_CLIENT_SECRET` | Same OAuth client |
+| `GMAIL_REFRESH_TOKEN_INFO` | `info@preppyservices.com` (alias `info@preprock.com` uses this mailbox) |
+| `GMAIL_REFRESH_TOKEN_GABY` | `gaby@preppyservices.com` |
+| `JOBBER_WEBHOOK_SECRET` | `X-Jobber-Hmac-SHA256` on `POST /api/hooks/jobber` |
+| `JOBBER_ACCESS_TOKEN` | Live invoice and job reads, and quote requests |
+| `JOBBER_CLIENT_ID` | Refresh when the access token is not set |
+| `JOBBER_CLIENT_SECRET` | Refresh only. The older `/api/jobber-webhook` route still uses this for its own relay. |
+| `JOBBER_REFRESH_TOKEN` | Refresh |
+| `GOOGLE_ADS_CUSTOMER_ID` | Data Manager destination account, digits only |
+| `GOOGLE_ADS_DATA_MANAGER_TOKEN` | Bearer token for `https://datamanager.googleapis.com/v1/events:ingest` |
+| `META_DATASET_ID` | Conversions API dataset |
+| `META_CAPI_ACCESS_TOKEN` | Meta dataset token |
+
+Missing ad tokens keep `/api/cron/attribution-sync` and `/api/ops/attribution` in dry run. They never fall back to the legacy Google Ads offline conversion upload.
+
+## One time clicks
+
+1. Google Cloud: create topic `preppy-gmail-events` and a push subscription to `https://quote.preppyservices.com/api/hooks/gmail`. Grant the Pub/Sub push service account `roles/iam.serviceAccountTokenCreator` if you use OIDC. Put the same audience on the subscription and in `GMAIL_PUBSUB_AUDIENCE`.
+2. Google Cloud: enable the Gmail API. Create an OAuth client. Mint refresh tokens for `info@preppyservices.com` and `gaby@preppyservices.com` with `https://www.googleapis.com/auth/gmail.modify` so watch, history, and send all work. Do not watch `info@preprock.com` as a second mailbox. It is an alias of `info@`.
+3. Deploy this branch. Vercel Cron registers `vercel.json`: Gmail watch daily at 07:30 UTC, follow ups every 15 minutes, attribution at 09:30 UTC.
+4. Open the first cron URL once with `Authorization: Bearer $CRON_SECRET`, or wait for the daily run. That calls `users.watch` and stores `ops.gmail_history`. Leave that fact unlocked so the cursor can move. Do not lock it.
+5. Jobber Developer Center: subscribe `INVOICE_UPDATE` and the job update topic Jobber actually lists. Point them at `https://quote.preppyservices.com/api/hooks/jobber`. Copy the webhook secret into `JOBBER_WEBHOOK_SECRET`. There is no assumed `INVOICE_PAID` topic.
+6. Google Ads: create a Data Manager destination for the customer id. This path is `events:ingest`, not the offline conversion job API that blocks new uploads after June 15, 2026.
+7. Meta Events Manager: create the dataset and a Conversions API token. The export uses `hashed_email_meta` and `hashed_phone_meta` from the view.
+8. Log in at `https://quote.preppyservices.com/ops/login` from the phone. Confirm the banner says sending is off. Approve a draft and confirm it does not leave the building.
+9. Only after that check, unlock `ops.sending_enabled` in SQL with `set local preppy.fact_unlock` to a reason of at least 12 characters and `set local preppy.actor` to `joe`, then set `value_json` to boolean `true`. The sender accepts nothing else.
+
+## Routes
+
+- `POST /api/hooks/gmail`
+- `GET /api/cron/gmail-watch`
+- `POST /api/hooks/jobber`
+- `POST /api/quote-request` (existing behavior kept, backbone runs after a new save)
+- `GET /api/cron/followup-clock`
+- `GET /ops/login` and `/ops`
+- `POST /api/ops/login` and `POST /api/ops/logout`
+- `GET /api/ops/queue`
+- `POST /api/ops/approve`
+- `POST /api/ops/send`
+- `GET /api/cron/attribution-sync`
+- `GET /api/ops/attribution` and `POST /api/ops/attribution`

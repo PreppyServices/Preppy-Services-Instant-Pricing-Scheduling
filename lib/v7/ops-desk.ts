@@ -1,0 +1,263 @@
+import {
+  authConfigured,
+  clearCookieHeader,
+  cookieHeader,
+  csrfMatches,
+  forgedApprover,
+  originAllowed,
+  passwordMatches,
+  requestSecure,
+  sessionFromRequest,
+  signSession,
+  type OpsAuthEnv,
+  type OwnerSession,
+} from "./ops-auth";
+import { preflightPassed, runPreflight, type PreflightReport } from "./preflight";
+import { scrubTree, type V7Store } from "./store";
+import type { ComplianceRow, OutboxRow, SafeContact } from "./types";
+
+export type OpsDeps = {
+  env: OpsAuthEnv;
+  store: V7Store;
+  nowMs?: number;
+  gmail: {
+    configured: boolean;
+    send(input: { from: string; to: string; subject: string; body: string }): Promise<{ id: string }>;
+  };
+};
+
+export type QueueCard = {
+  id: string;
+  recipient: string;
+  subject: string | null;
+  body: string;
+  status: string;
+  kind: string | null;
+  createdAt: string;
+  building: { id: string; name: string; vendorStatus: string } | null;
+  vendorStatus: string | null;
+  preflight: PreflightReport | null;
+  contact: SafeContact | null;
+};
+
+export async function handleOpsLogin(request: Request, env: OpsAuthEnv, nowMs = Date.now()): Promise<Response> {
+  if (!authConfigured(env) || !originAllowed(request)) return json(401, { ok: false, reason: "unauthorized" });
+  let body: unknown = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  const password = body && typeof body === "object" && !Array.isArray(body) ? (body as { password?: unknown }).password : null;
+  if (typeof password !== "string" || !passwordMatches(password, env.OPS_OWNER_PASSWORD)) {
+    return json(401, { ok: false, reason: "unauthorized" });
+  }
+  const token = signSession(env.OPS_OWNER_SESSION_SECRET?.trim() ?? "", nowMs);
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Set-Cookie": cookieHeader(token, requestSecure(request)),
+    },
+  });
+}
+
+export async function handleOpsLogout(request: Request, env: OpsAuthEnv, nowMs = Date.now()): Promise<Response> {
+  if (!sessionFromRequest(request, env, nowMs)) return json(401, { ok: false, reason: "unauthorized" });
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Set-Cookie": clearCookieHeader(requestSecure(request)),
+    },
+  });
+}
+
+export async function handleOpsQueue(request: Request, deps: OpsDeps): Promise<Response> {
+  const session = requireSession(request, deps);
+  if (!session) return json(401, { ok: false, reason: "unauthorized" });
+  const sendingEnabled = await deps.store.sendingEnabled();
+  const pending = await deps.store.listOutboxByStatus("ready_for_joe");
+  const approved = await deps.store.listOutboxByStatus("approved");
+  const cards = await Promise.all([...pending, ...approved].map((row) => cardFor(deps.store, row)));
+  const compliance = await deps.store.listOpenCompliance();
+  return json(200, scrubTree({
+    ok: true,
+    csrf: session.csrf,
+    sendingEnabled,
+    outbox: cards,
+    compliance: compliance.map(complianceCard),
+  }));
+}
+
+export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise<Response> {
+  const session = requireMutation(request, deps);
+  if (session instanceof Response) return session;
+  let body: unknown = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  if (forgedApprover(body)) return json(400, { ok: false, reason: "forged_approver" });
+  const id = readId(body);
+  const action = readAction(body);
+  if (!id || !action) return json(400, { ok: false, reason: "body" });
+  const row = await deps.store.getOutbox(id);
+  if (!row || row.status !== "ready_for_joe") return json(409, { ok: false, reason: "not_pending" });
+  if (action === "reject") {
+    const updated = await deps.store.updateOutbox(id, { status: "canceled", approved_by: null, approved_at: null }, "ready_for_joe");
+    return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
+  }
+  if (action === "hold") {
+    const updated = await deps.store.updateOutbox(id, { status: "draft", approved_by: null, approved_at: null }, "ready_for_joe");
+    return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
+  }
+  const contact = row.contact_id ? await deps.store.getSafeContact(row.contact_id) : null;
+  const report = runPreflight({
+    body: row.body,
+    subject: row.subject,
+    suppressedReason: contact?.suppressed_reason,
+    suppressedCodes: contact?.suppressed_codes,
+    suppressedAt: contact?.suppressed_at,
+  });
+  if (!preflightPassed(report)) return json(422, { ok: false, reason: "preflight", preflight: report });
+  const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
+  const updated = await deps.store.updateOutbox(
+    id,
+    {
+      status: "approved",
+      approved_by: "joe",
+      approved_at: nowIso,
+      preflight_report_json: report,
+    },
+    "ready_for_joe"
+  );
+  if (!updated || updated.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
+  return json(200, { ok: true, status: updated.status, approvedBy: "joe" });
+}
+
+export async function handleOpsSend(request: Request, deps: OpsDeps): Promise<Response> {
+  const session = requireMutation(request, deps);
+  if (session instanceof Response) return session;
+  let body: unknown = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  if (forgedApprover(body)) return json(400, { ok: false, reason: "forged_approver" });
+  const id = readId(body);
+  if (!id) return json(400, { ok: false, reason: "body" });
+  const row = await deps.store.getOutbox(id);
+  if (!row) return json(404, { ok: false, reason: "missing" });
+  if (row.status === "sent") return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
+  if (row.status !== "approved" || row.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
+  if (!row.recipient.includes("@")) return json(409, { ok: false, reason: "gmail_recipient" });
+  if (!(await deps.store.sendingEnabled())) return json(409, { ok: false, reason: "sending_disabled" });
+  if (row.provider_message_id) return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
+  const claim = `claim:${id}`;
+  const claimed = await deps.store.updateOutbox(id, { provider_message_id: claim }, "approved");
+  if (!claimed || claimed.provider_message_id !== claim) {
+    const again = await deps.store.getOutbox(id);
+    if (again?.status === "sent") return json(200, { ok: true, alreadySent: true, providerMessageId: again.provider_message_id });
+    return json(409, { ok: false, reason: "send_claimed" });
+  }
+  if (!deps.gmail.configured) {
+    await deps.store.updateOutbox(id, { provider_message_id: null, last_error: "gmail_unconfigured" }, "approved");
+    return json(503, { ok: false, reason: "gmail_unconfigured" });
+  }
+  try {
+    const sent = await deps.gmail.send({
+      from: row.sender ?? "info@preppyservices.com",
+      to: row.recipient,
+      subject: row.subject ?? "Preppy Services",
+      body: row.body,
+    });
+    const marked = await deps.store.updateOutbox(
+      id,
+      { status: "sent", provider_message_id: sent.id, sent_at: new Date(deps.nowMs ?? Date.now()).toISOString(), last_error: null },
+      "approved"
+    );
+    if (!marked) return json(200, { ok: true, alreadySent: true });
+    return json(200, { ok: true, sent: true, providerMessageId: sent.id });
+  } catch {
+    await deps.store.updateOutbox(id, { provider_message_id: null, last_error: "gmail_failed" }, "approved");
+    return json(502, { ok: false, reason: "gmail_failed" });
+  }
+}
+
+function requireSession(request: Request, deps: OpsDeps): OwnerSession | null {
+  return sessionFromRequest(request, deps.env, deps.nowMs ?? Date.now());
+}
+
+function requireMutation(request: Request, deps: OpsDeps): OwnerSession | Response {
+  const session = requireSession(request, deps);
+  if (!session) return json(401, { ok: false, reason: "unauthorized" });
+  if (!originAllowed(request)) return json(403, { ok: false, reason: "origin" });
+  if (!csrfMatches(request.headers.get("x-ops-csrf"), session)) return json(403, { ok: false, reason: "csrf" });
+  return session;
+}
+
+async function cardFor(store: V7Store, row: OutboxRow): Promise<QueueCard> {
+  const contact = row.contact_id ? await store.getSafeContact(row.contact_id) : null;
+  const building = contact?.building_id ? await store.getBuilding(contact.building_id) : null;
+  const preflight = isReport(row.preflight_report_json) ? row.preflight_report_json : null;
+  return {
+    id: row.id,
+    recipient: row.recipient,
+    subject: row.subject,
+    body: row.body,
+    status: row.status,
+    kind: row.kind,
+    createdAt: row.created_at,
+    building: building ? { id: building.id, name: building.name, vendorStatus: building.vendor_status } : null,
+    vendorStatus: building?.vendor_status ?? null,
+    preflight,
+    contact,
+  };
+}
+
+function complianceCard(row: ComplianceRow) {
+  return {
+    id: row.id,
+    itemType: row.item_type,
+    subject: row.subject,
+    buildingId: row.building_id,
+    vendorName: row.vendor_name,
+    status: row.status,
+    ownerAgent: row.owner_agent,
+    notes: row.notes,
+    createdAt: row.created_at,
+  };
+}
+
+function isReport(value: unknown): value is PreflightReport {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const status = (value as { status?: unknown }).status;
+  const violations = (value as { violations?: unknown }).violations;
+  return (status === "PASS" || status === "BLOCK") && Array.isArray(violations);
+}
+
+function readId(body: unknown): string | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const id = (body as { id?: unknown }).id;
+  return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
+function readAction(body: unknown): "approve" | "reject" | "hold" | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const action = (body as { action?: unknown }).action;
+  if (action == null) return "approve";
+  if (action === "approve" || action === "reject" || action === "hold") return action;
+  return null;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}

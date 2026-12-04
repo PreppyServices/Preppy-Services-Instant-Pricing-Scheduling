@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { sanitizeUtmValue, ATTRIBUTION_KEYS, type UtmParams } from "./batchUtm";
+import { attachQuoteFromEnv, readLeadAttribution } from "./v7/quote-pipeline";
 import {
   FALLBACK_MAX_PHOTO_BYTES,
   fallbackContactKind,
@@ -53,6 +54,11 @@ export type QuoteRequestEnv = GabyRelayEnv & {
   VERCEL_ENV?: string;
   VERCEL_URL?: string;
   VERCEL_BRANCH_URL?: string;
+  JOBBER_ACCESS_TOKEN?: string;
+  JOBBER_CLIENT_ID?: string;
+  JOBBER_CLIENT_SECRET?: string;
+  JOBBER_REFRESH_TOKEN?: string;
+  JOBBER_API_VERSION?: string;
 };
 
 export type MemoryLead = {
@@ -131,6 +137,11 @@ export function readQuoteRequestEnv(source: Record<string, string | undefined>):
     VERCEL_ENV: source.VERCEL_ENV,
     VERCEL_URL: source.VERCEL_URL,
     VERCEL_BRANCH_URL: source.VERCEL_BRANCH_URL,
+    JOBBER_ACCESS_TOKEN: source.JOBBER_ACCESS_TOKEN,
+    JOBBER_CLIENT_ID: source.JOBBER_CLIENT_ID,
+    JOBBER_CLIENT_SECRET: source.JOBBER_CLIENT_SECRET,
+    JOBBER_REFRESH_TOKEN: source.JOBBER_REFRESH_TOKEN,
+    JOBBER_API_VERSION: source.JOBBER_API_VERSION,
   };
 }
 
@@ -570,7 +581,7 @@ function normalizeLead(data: unknown): { ok: true; value: NormalizedLead } | { o
       hasPhotos: raw.has_photos === true,
       lang: parsePublicLang(typeof raw.lang === "string" ? raw.lang : null),
       sourcePath: sourcePath(raw.source_path),
-      utm: readUtm(raw.utm),
+      utm: readLeadAttribution(raw, readUtm(raw.utm)),
     },
   };
 }
@@ -672,6 +683,28 @@ async function persistLead(input: {
     const task = relayToGaby(deps.fetch, deps.env, wakePayload(id, lead, createdAt));
     const pending = scheduleRelay(deps.waitUntil, task);
     if (pending) await pending;
+  }
+  if (storage) {
+    try {
+      await attachQuoteFromEnv({
+        env: deps.env,
+        fetch: deps.fetch,
+        requestId: row.id,
+        nowMs,
+        lead: {
+          property: lead.property,
+          unit: lead.unit,
+          contact: lead.contact,
+          contactKind: lead.contactKind,
+          serviceType: lead.serviceType,
+          cadence: lead.cadence,
+          utm: lead.utm,
+          lang: lead.lang,
+        },
+      });
+    } catch {
+      logEvent(log, "quote_backbone_skipped", { id: row.id });
+    }
   }
   return saved(storageMode, row, false, notice.status);
 }
