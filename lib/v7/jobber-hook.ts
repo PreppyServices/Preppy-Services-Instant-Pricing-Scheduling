@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { etDateString } from "../slotRules";
 import { FOUNDING_DEADLINE, foundingMemberBody, reviewRequestBody } from "./copy";
 import { recordOpsEvent } from "./ops-events";
-import { preflightPassed, runPreflight } from "./preflight";
+import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
 import { recordPreflight } from "./rsi-hook";
 import { isRecord, type V7Store } from "./store";
 import type { JsonObject, SafeContact, ServiceLine } from "./types";
@@ -331,7 +331,10 @@ async function stageDraft(
     suppressedCodes: contact?.suppressed_codes,
     suppressedAt: contact?.suppressed_at,
   });
-  if (!preflightPassed(report)) return false;
+  const status = outboxStatusForPreflight(input.status, report);
+  if (!preflightPassed(report)) {
+    for (const code of hardBlockCodes(report)) recordPreflight(store, { source: "jobber", reasonCode: code });
+  }
   const saved = await store.insertOutbox(
     {
       channel: "gmail",
@@ -339,7 +342,7 @@ async function stageDraft(
       sender: "info@preppyservices.com",
       subject: input.subject,
       body: input.body,
-      status: input.status,
+      status,
       preflight_report_json: report,
       created_by: input.createdBy,
       kind: input.kind,

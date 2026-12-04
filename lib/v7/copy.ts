@@ -43,7 +43,7 @@ export function coiFactsBody(facts: readonly string[], lang: "en" | "es"): strin
   return `Hello, we received the certificate request. ${detail} We will not set a service date until building access is confirmed. ${phone}`;
 }
 
-/** Verified Google review short link for the Preppy Business Profile. */
+/** Verified Google review short link for the Preppy Business Profile. The only external link preflight allows. */
 export const GOOGLE_REVIEW_URL = "https://g.page/r/CZngzVX9XfijEBM/review";
 
 export function reviewRequestBody(): string {

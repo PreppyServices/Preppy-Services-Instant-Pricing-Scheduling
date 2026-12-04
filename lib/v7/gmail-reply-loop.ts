@@ -10,7 +10,7 @@ import {
   withoutHistoricalPrices,
 } from "./inbound-guard";
 import { recordOpsEvent } from "./ops-events";
-import { preflightPassed, runPreflight } from "./preflight";
+import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
 import { mapGuardCode, recordPreflight } from "./rsi-hook";
 import { mergeSuppressionReason } from "./suppression";
 import type { V7Store } from "./store";
@@ -225,7 +225,14 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
       }),
       pricing_source: await currentPricingSource(store),
     };
-    if (preflightPassed(coiReport) && !contact?.suppressed_at) {
+    const coiSuppressed = !!contact?.suppressed_at || coiReport.violations.some((item) => item.code === "suppressed");
+    if (coiSuppressed) {
+      recordPreflight(store, { source: "gmail", reasonCode: "suppression_block" });
+    } else {
+      const coiStatus = outboxStatusForPreflight("ready_for_joe", coiReport);
+      if (coiStatus === "preflight_failed") {
+        for (const code of hardBlockCodes(coiReport)) recordPreflight(store, { source: "gmail", reasonCode: code });
+      }
       await store.insertOutbox(
         {
           channel: "gmail",
@@ -233,7 +240,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
           sender: draftFromAlias(message.mailbox, message.to),
           subject: "Certificate request",
           body: coiBody,
-          status: "ready_for_joe",
+          status: coiStatus,
           preflight_report_json: coiReport,
           created_by: "v7-gmail-reply-loop",
           kind: "coi_facts",
@@ -282,11 +289,30 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     }),
     pricing_source: pricingSource,
   };
-  if (!preflightPassed(report) || contact?.suppressed_at) {
-    const code = contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed")
-      ? "suppression_block"
-      : mapGuardCode(report.violations[0]?.code ?? "preflight_block");
-    recordPreflight(store, { source: "gmail", reasonCode: code });
+  const suppressed = !!contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed");
+  if (suppressed || !preflightPassed(report)) {
+    if (suppressed) {
+      recordPreflight(store, { source: "gmail", reasonCode: "suppression_block" });
+    } else {
+      for (const code of hardBlockCodes(report)) recordPreflight(store, { source: "gmail", reasonCode: mapGuardCode(code) });
+      await store.insertOutbox(
+        {
+          channel: "gmail",
+          recipient: from,
+          sender: draftFromAlias(message.mailbox, message.to),
+          subject: hold ? "Building access" : "Preppy Services",
+          body,
+          status: outboxStatusForPreflight("ready_for_joe", report),
+          preflight_report_json: report,
+          created_by: "v7-gmail-reply-loop",
+          kind: hold ? "coi_hold" : intent,
+          contact_id: contact?.id ?? null,
+          source_message_id: message.messageId,
+          dedupe_key: `gmail:${message.messageId}`,
+        },
+        nowIso
+      );
+    }
     await markLatestMessage(store, message.messageId, { contact_id: contact?.id ?? null, parsed_intent: intent });
     return { action: "blocked", intent: draftIntent };
   }

@@ -16,7 +16,7 @@ import {
   type OpsAuthEnv,
   type OwnerSession,
 } from "./ops-auth";
-import { preflightPassed, runPreflight, type PreflightReport } from "./preflight";
+import { hardBlockCodes, preflightPassed, preflightRefusalMessage, runPreflight, type PreflightReport } from "./preflight";
 import {
   APPROVAL_TTL_MS,
   DAILY_SEND_CAP,
@@ -195,6 +195,25 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
   const nextBody = edited.body == null ? row.body : edited.body;
   const subjectChanged = edited.subject != null && edited.subject !== (row.subject ?? "");
   const bodyChanged = edited.body != null && edited.body !== row.body;
+  const contact = row.contact_id ? await deps.store.getSafeContact(row.contact_id) : null;
+  const report = runPreflight({
+    body: nextBody,
+    subject: nextSubject,
+    suppressedReason: contact?.suppressed_reason,
+    suppressedCodes: contact?.suppressed_codes,
+    suppressedAt: contact?.suppressed_at,
+  });
+  if (!preflightPassed(report)) {
+    for (const code of hardBlockCodes(report)) {
+      recordPreflight(deps.store, { source: "ops_approve", reasonCode: mapGuardCode(code), outboxId: id });
+    }
+    return json(422, {
+      ok: false,
+      reason: "preflight",
+      message: preflightRefusalMessage(report),
+      preflight: report,
+    });
+  }
   if (subjectChanged || bodyChanged) {
     recordDraftEdit(deps.store, {
       outboxId: row.id,
@@ -212,20 +231,6 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
     );
     if (!savedEdit) return json(409, { ok: false, reason: "not_pending" });
     row = savedEdit;
-  }
-  const contact = row.contact_id ? await deps.store.getSafeContact(row.contact_id) : null;
-  const report = runPreflight({
-    body: row.body,
-    subject: row.subject,
-    suppressedReason: contact?.suppressed_reason,
-    suppressedCodes: contact?.suppressed_codes,
-    suppressedAt: contact?.suppressed_at,
-  });
-  if (!preflightPassed(report)) {
-    for (const violation of report.violations) {
-      recordPreflight(deps.store, { source: "ops_approve", reasonCode: mapGuardCode(violation.code), outboxId: id });
-    }
-    return json(422, { ok: false, reason: "preflight", preflight: report });
   }
   const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
   const updated = await deps.store.updateOutbox(
@@ -280,6 +285,25 @@ export async function handleOpsSend(request: Request, deps: OpsDeps): Promise<Re
   if (row.status === "failed") return json(409, { ok: false, reason: "send_failed" });
   if (row.status === "sending") return json(409, { ok: false, reason: "send_claimed" });
   if (row.status !== "approved" || row.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
+  const sendContact = row.contact_id ? await deps.store.getSafeContact(row.contact_id) : null;
+  const sendReport = runPreflight({
+    body: row.body,
+    subject: row.subject,
+    suppressedReason: sendContact?.suppressed_reason,
+    suppressedCodes: sendContact?.suppressed_codes,
+    suppressedAt: sendContact?.suppressed_at,
+  });
+  if (!preflightPassed(sendReport)) {
+    for (const code of hardBlockCodes(sendReport)) {
+      recordPreflight(deps.store, { source: "ops_send", reasonCode: mapGuardCode(code), outboxId: id });
+    }
+    return json(422, {
+      ok: false,
+      reason: "preflight",
+      message: preflightRefusalMessage(sendReport),
+      preflight: sendReport,
+    });
+  }
   if (!row.recipient.includes("@")) return json(409, { ok: false, reason: "gmail_recipient" });
   if (!(await deps.store.sendingEnabled())) {
     recordPreflight(deps.store, { source: "ops_send", reasonCode: "sending_disabled", outboxId: id });

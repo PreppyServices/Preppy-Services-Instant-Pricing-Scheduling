@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { OpsEventInsert, OpsEventRow } from "./ops-events";
 import { type SendClaimBounds } from "./safe-send";
+import { preflightJsonPasses } from "./preflight";
 import { suppressionCodes } from "./suppression";
 import {
   ATTRIBUTION_EXPORT_COLUMNS,
@@ -361,7 +362,7 @@ export function createMemoryStore(): V7Store & {
       }
       const report = row.preflight_report_json;
       const violations = Array.isArray(report.violations) ? report.violations : [];
-      const pass = report.status === "PASS" && violations.length === 0;
+      const pass = preflightJsonPasses(report);
       let status = row.status;
       let preflight = report;
       if (status === "ready_for_joe" && !pass) return "blocked";
