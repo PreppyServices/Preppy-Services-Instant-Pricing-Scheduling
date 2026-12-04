@@ -2,7 +2,7 @@
  * V7 webhook backbone: Gmail, owner desk, Jobber, quote clock, attribution.
  * Handlers run against an in memory store that follows the live table rules.
  */
-import { createHash, createSign, generateKeyPairSync } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { resetLoginLockout } from "../lib/v7/login-lockout.ts";
 import { flushRsi } from "../lib/v7/rsi-hook.ts";
 import { runFollowupClock } from "../lib/v7/followup-clock.ts";
 import { authorizeGmailPush, decodePubSubPush, handleGmailHook, processGmailNotification, verifyPubSubJwt } from "../lib/v7/gmail-hook.ts";
+import { fetchGoogleJwks, GOOGLE_JWKS_URL } from "../lib/v7/google-jwks.ts";
 import { isPreppySender, processInboundGmail } from "../lib/v7/gmail-reply-loop.ts";
 import { handleGmailWatch } from "../lib/v7/gmail-watch.ts";
 import { hashesForSubmit, sha256Hex } from "../lib/v7/hashes.ts";
@@ -80,6 +81,144 @@ const jwtBad = await verifyPubSubJwt(`${header}.${payload}.${signed}`, {
   fetchJwks: async () => [{ ...jwk, kid: "test-key" }],
 });
 check(jwtBad === false, "gmail push rejects the wrong OIDC audience");
+
+const oidcAudience = "https://quote.preppyservices.com/api/hooks/gmail";
+const oidcAccount = "push@preppy.iam.gserviceaccount.com";
+
+function oidcClaims(overrides: Record<string, unknown> = {}) {
+  return {
+    iss: "https://accounts.google.com",
+    aud: oidcAudience,
+    exp: Math.floor(nowMs / 1000) + 600,
+    email: oidcAccount,
+    email_verified: true,
+    ...overrides,
+  };
+}
+
+function signOidc(key: KeyObject, kid: string, claims: Record<string, unknown>) {
+  const encodedHeader = Buffer.from(JSON.stringify({ alg: "RS256", kid })).toString("base64url");
+  const encodedPayload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const signature = createSign("RSA-SHA256").update(`${encodedHeader}.${encodedPayload}`).end().sign(key).toString("base64url");
+  return `${encodedHeader}.${encodedPayload}.${signature}`;
+}
+
+function certsResponse(keys: Array<Record<string, unknown>>, cacheControl = "public, max-age=600") {
+  return new Response(JSON.stringify({ keys }), {
+    status: 200,
+    headers: { "Cache-Control": cacheControl },
+  });
+}
+
+const gmailRouteSource = readFileSync(join(root, "app/api/hooks/gmail/route.ts"), "utf8");
+check(
+  gmailRouteSource.includes("fetchGoogleJwks") &&
+    /authorizeGmailPush\(request,\s*\{[^}]*fetchJwks/.test(gmailRouteSource) &&
+    /handleGmailHook\(request,\s*\{[^}]*fetchJwks/.test(gmailRouteSource),
+  "gmail route passes fetchJwks into authorize and handle"
+);
+
+const certUrls: string[] = [];
+const cachedJwks = fetchGoogleJwks(async (input) => {
+  certUrls.push(String(input));
+  return certsResponse([{ ...jwk, kid: "test-key" }]);
+});
+const liveToken = signOidc(privateKey, "test-key", oidcClaims());
+const liveDeps = { audience: oidcAudience, serviceAccount: oidcAccount, nowMs, fetchJwks: cachedJwks };
+const liveOk = await verifyPubSubJwt(liveToken, liveDeps);
+const liveAgain = await verifyPubSubJwt(liveToken, liveDeps);
+check(liveOk === true && certUrls[0] === GOOGLE_JWKS_URL, "a token signed by a mocked Google cert verifies");
+check(liveAgain === true && certUrls.length === 1, "two verifications within the JWKS TTL fetch certs once");
+let uncachedFetches = 0;
+const uncachedJwks = fetchGoogleJwks(async () => {
+  uncachedFetches += 1;
+  return certsResponse([{ ...jwk, kid: "test-key" }], "public, max-age=0");
+});
+await uncachedJwks("test-key");
+await uncachedJwks("test-key");
+check(uncachedFetches === 2, "Cache-Control max-age=0 does not reuse Google certs");
+
+const authorized = await authorizeGmailPush(
+  new Request("https://quote.preppyservices.com/api/hooks/gmail", { method: "POST", headers: { Authorization: `Bearer ${liveToken}` } }),
+  liveDeps
+);
+check(authorized === true, "authorizeGmailPush accepts an OIDC bearer when fetchJwks is set");
+const handled = await handleGmailHook(
+  new Request("https://quote.preppyservices.com/api/hooks/gmail", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${liveToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(pubsubBody("info@preppyservices.com", "41")),
+  }),
+  {
+    ...liveDeps,
+    store: createMemoryStore(),
+    gmail: {
+      configured: false,
+      async listHistory() {
+        return { historyId: "41", messages: [] };
+      },
+      async watch() {
+        return { historyId: "41", expiration: "0" };
+      },
+      async send() {
+        return { id: "unused" };
+      },
+    },
+  }
+);
+check(handled.status === 200 && certUrls.length === 1, "handleGmailHook accepts an OIDC push when fetchJwks is set");
+
+const wrongAudience = await verifyPubSubJwt(signOidc(privateKey, "test-key", oidcClaims({ aud: "https://evil.example/api/hooks/gmail" })), liveDeps);
+check(wrongAudience === false, "google jwks path rejects the wrong OIDC audience");
+const wrongAccount = await verifyPubSubJwt(signOidc(privateKey, "test-key", oidcClaims({ email: "other@preppy.iam.gserviceaccount.com" })), liveDeps);
+check(wrongAccount === false, "google jwks path rejects the wrong service account");
+const unverifiedAccount = await verifyPubSubJwt(signOidc(privateKey, "test-key", oidcClaims({ email_verified: false })), liveDeps);
+check(unverifiedAccount === false, "google jwks path rejects an unverified service account email");
+
+const rotationKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const rotatedJwk = rotationKeys.publicKey.export({ format: "jwk" }) as { kty: string; n: string; e: string };
+let rotationFetches = 0;
+const rotationJwks = fetchGoogleJwks(async () => {
+  rotationFetches += 1;
+  if (rotationFetches === 1) return certsResponse([{ ...jwk, kid: "old-key" }]);
+  return certsResponse([{ ...rotatedJwk, kid: "new-key" }]);
+});
+const rotationDeps = { audience: oidcAudience, serviceAccount: oidcAccount, nowMs, fetchJwks: rotationJwks };
+const primed = await verifyPubSubJwt(signOidc(privateKey, "old-key", oidcClaims()), rotationDeps);
+const afterRotation = await verifyPubSubJwt(signOidc(rotationKeys.privateKey, "new-key", oidcClaims()), rotationDeps);
+const flooded = await verifyPubSubJwt(signOidc(rotationKeys.privateKey, "no-such-kid", oidcClaims()), rotationDeps);
+const floodedAgain = await verifyPubSubJwt(signOidc(rotationKeys.privateKey, "still-missing", oidcClaims()), rotationDeps);
+check(primed === true && afterRotation === true && rotationFetches === 2, "an unknown kid forces one JWKS refresh and then verifies");
+check(flooded === false && floodedAgain === false && rotationFetches === 2, "a flood of unknown kids triggers at most one forced refresh");
+
+let fetchThrew = false;
+let failedOpen = true;
+try {
+  failedOpen = await verifyPubSubJwt(signOidc(privateKey, "test-key", oidcClaims()), {
+    audience: oidcAudience,
+    serviceAccount: oidcAccount,
+    nowMs,
+    fetchJwks: fetchGoogleJwks(async () => {
+      throw new Error("certs unavailable");
+    }),
+  });
+} catch {
+  fetchThrew = true;
+}
+check(fetchThrew === false && failedOpen === false, "a Google certs fetch failure fails closed and does not throw");
+
+let cachedAttempts = 0;
+const flakyJwks = fetchGoogleJwks(async () => {
+  cachedAttempts += 1;
+  if (cachedAttempts === 1) return certsResponse([{ ...jwk, kid: "test-key" }]);
+  throw new Error("certs unavailable");
+});
+const warmKeys = await flakyJwks("test-key");
+const fallbackKeys = await flakyJwks("rotated-away");
+check(warmKeys.some((key) => key.kid === "test-key") && fallbackKeys.some((key) => key.kid === "test-key") && cachedAttempts === 2, "a later certs failure returns the cached keys");
+const emptyKeys = await fetchGoogleJwks(async () => new Response("nope", { status: 503 }))();
+const badJsonKeys = await fetchGoogleJwks(async () => new Response("not-json", { status: 200 }))();
+check(emptyKeys.length === 0 && badJsonKeys.length === 0, "certs HTTP and parse failures return no keys when the cache is empty");
 
 const gmailStore = createMemoryStore();
 const seen: string[] = [];
