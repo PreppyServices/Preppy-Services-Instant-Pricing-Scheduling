@@ -7,7 +7,7 @@ import { recordOpsEvent } from "./ops-events";
 import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
 import { recordPreflight } from "./rsi-hook";
 import { isRecord, type V7Store } from "./store";
-import type { JsonObject, SafeContact, ServiceLine } from "./types";
+import type { JobberVisitRow, JsonObject, SafeContact, ServiceLine } from "./types";
 
 export type JobberHookEnv = {
   JOBBER_WEBHOOK_SECRET?: string;
@@ -79,6 +79,7 @@ export type JobberReader = {
   job(id: string): Promise<JobberJob | JobberResult<JobberJob> | null>;
   paymentInvoiceId?(id: string): Promise<string | JobberResult<string> | null>;
   leadNotes?(clientId: string): Promise<string[] | JobberResult<string[]> | null>;
+  visits?(): Promise<JobberVisitRow[] | JobberResult<JobberVisitRow[]>>;
 };
 
 export type JobberHookDeps = {

@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-quote-request",
+  "synthetic": true,
+  "inbound": {
+    "subject": "Quote request",
+    "body": "Hello, this is Sample Resident. I would like a quote for balcony glass cleaning."
+  },
+  "expected": {
+    "intent": "needs_human",
+    "must_include": ["we received your message", "305-414-0305"],
+    "must_not_include": ["$"],
+    "preflight": "PASS"
+  }
+}

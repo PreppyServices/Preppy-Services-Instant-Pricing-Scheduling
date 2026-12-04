@@ -1,8 +1,8 @@
 import { cronAuthorized } from "./cron-auth";
-import { recordWeeklyDraftFeedback } from "./draft-feedback";
+import { recordDraftOutcomes, recordWeeklyDraftFeedback } from "./draft-feedback";
 import type { GmailMailboxClient } from "./gmail-hook";
 import { collectHealthReport, HEALTH_SENDER, lockHealthRecipient } from "./health-report";
-import type { JobberClientEnv } from "./jobber-client";
+import { loadJobberVisits, type JobberClientEnv } from "./jobber-client";
 import { recordOpsEvent } from "./ops-events";
 import type { V7Store } from "./store";
 
@@ -29,6 +29,9 @@ export async function handleOpsHealth(request: Request, deps: HealthDeps): Promi
     return json(400, { ok: false, reason: "health_recipient_locked" });
   }
   const nowMs = deps.nowMs ?? Date.now();
+  const localVisits = await deps.store.listJobberVisits();
+  const visits = localVisits.length > 0 ? localVisits : await loadJobberVisits(deps.env, fetch, deps.store);
+  await recordDraftOutcomes(deps.store, visits);
   await recordWeeklyDraftFeedback(deps.store, nowMs);
   const report = await collectHealthReport(deps.store, nowMs, deps.env);
   if (!deps.gmail.configured) {

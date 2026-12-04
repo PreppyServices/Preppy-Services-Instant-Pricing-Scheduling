@@ -1,4 +1,4 @@
-import { recordDraftFeedback } from "./draft-feedback";
+import { draftMetaFrom, readRejectReason, recordDraftFeedback, type DraftFeedbackNote } from "./draft-feedback";
 import { collectHealthReport, isUnhandledHumanReply } from "./health-report";
 import { clientIp, lockoutMessage, loginLockStatus, recordLoginFailure, recordLoginSuccess, storedLoginLockStatus, storedRecordLoginFailure, storedRecordLoginSuccess } from "./login-lockout";
 import { plainTextEmail } from "./plain-text";
@@ -161,30 +161,14 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
   if (action === "reject") {
     const updated = await deps.store.updateOutbox(id, { status: "canceled", approved_by: null, approved_at: null }, "ready_for_joe");
     if (updated) {
-      await recordDraftFeedback(deps.store, {
-        outboxId: row.id,
-        kind: row.kind,
-        action: "rejected",
-        originalSubject: row.subject ?? "",
-        finalSubject: row.subject ?? "",
-        originalBody: row.body,
-        finalBody: row.body,
-      });
+      await recordDraftFeedback(deps.store, feedbackNote(row, "rejected", row.subject ?? "", row.subject ?? "", row.body, row.body, readRejectReason(body)));
     }
     return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
   }
   if (action === "hold") {
     const updated = await deps.store.updateOutbox(id, { status: "draft", approved_by: null, approved_at: null }, "ready_for_joe");
     if (updated) {
-      await recordDraftFeedback(deps.store, {
-        outboxId: row.id,
-        kind: row.kind,
-        action: "returned",
-        originalSubject: row.subject ?? "",
-        finalSubject: row.subject ?? "",
-        originalBody: row.body,
-        finalBody: row.body,
-      });
+      await recordDraftFeedback(deps.store, feedbackNote(row, "returned", row.subject ?? "", row.subject ?? "", row.body, row.body, null));
     }
     return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
   }
@@ -252,15 +236,18 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
   if (!updated || updated.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
   const subjectChangedNow = (updated.subject ?? "") !== originalSubject;
   const bodyChangedNow = updated.body !== originalBody;
-  await recordDraftFeedback(deps.store, {
-    outboxId: updated.id,
-    kind: updated.kind,
-    action: subjectChangedNow || bodyChangedNow ? "edited" : "approved",
-    originalSubject,
-    finalSubject: updated.subject ?? "",
-    originalBody,
-    finalBody: updated.body,
-  });
+  await recordDraftFeedback(
+    deps.store,
+    feedbackNote(
+      updated,
+      subjectChangedNow || bodyChangedNow ? "edited" : "approved",
+      originalSubject,
+      updated.subject ?? "",
+      originalBody,
+      updated.body,
+      null
+    )
+  );
   return json(200, { ok: true, status: updated.status, approvedBy: "joe" });
 }
 
@@ -438,6 +425,31 @@ function readSingleOutboxId(body: unknown): string | null {
   const outboxId = typeof record.outbox_id === "string" ? record.outbox_id.trim() : "";
   if (id && outboxId && id !== outboxId) return null;
   return outboxId || id || null;
+}
+
+function feedbackNote(
+  row: OutboxRow,
+  action: DraftFeedbackNote["action"],
+  originalSubject: string,
+  finalSubject: string,
+  originalBody: string,
+  finalBody: string,
+  rejectReason: DraftFeedbackNote["rejectReason"]
+): DraftFeedbackNote {
+  const meta = draftMetaFrom(row);
+  return {
+    outboxId: row.id,
+    kind: row.kind,
+    action,
+    originalSubject,
+    finalSubject,
+    originalBody,
+    finalBody,
+    intent: meta.intent,
+    templateId: meta.templateId,
+    templateVersion: meta.templateVersion,
+    rejectReason,
+  };
 }
 
 function readEdits(body: unknown): { body: string | null; subject: string | null } {

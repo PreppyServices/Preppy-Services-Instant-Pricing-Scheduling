@@ -1,5 +1,6 @@
 import type { JobberFailure, JobberInvoice, JobberJob, JobberReader, JobberResult, JobberTokenStep } from "./jobber-hook";
 import { JOBBER_OAUTH_FACT, type JobberOAuthFact, type V7Store } from "./store";
+import type { JobberVisitRow } from "./types";
 
 export const JOBBER_AUTHORIZE_URL = "https://api.getjobber.com/api/oauth/authorize";
 export const JOBBER_TOKEN_URL = "https://api.getjobber.com/api/oauth/token";
@@ -202,7 +203,48 @@ export function jobberReaderFromEnv(env: JobberClientEnv, fetchImpl: typeof fetc
       if (!invoiceId) return { ok: false, step: "graphql", status: "graphql_errors" };
       return { ok: true, value: invoiceId };
     },
+    visits: async () => {
+      const rows: JobberVisitRow[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < 4; page += 1) {
+        const data = await graphql(VISITS_QUERY, { after });
+        if (data.ok === false) return page === 0 ? data : { ok: true, value: rows };
+        const parsed = visitsFrom(data.value);
+        rows.push(...parsed.rows);
+        if (!parsed.next) break;
+        after = parsed.next;
+      }
+      return { ok: true, value: rows };
+    },
   };
+}
+
+/** Recent Jobber visits for outcome matching. A miss returns no rows and does not throw. */
+export async function loadJobberVisits(
+  env: JobberClientEnv | undefined,
+  fetchImpl: typeof fetch,
+  store?: V7Store | null
+): Promise<JobberVisitRow[]> {
+  if (!env) return [];
+  let stored: unknown = null;
+  if (store) {
+    try {
+      stored = await store.getFact(JOBBER_OAUTH_FACT);
+    } catch {
+      stored = null;
+    }
+  }
+  if (!jobberIsConnected(env, stored)) return [];
+  try {
+    const reader = jobberReaderFromEnv(env, fetchImpl, store);
+    if (!reader.visits) return [];
+    const result = await reader.visits();
+    if (Array.isArray(result)) return result;
+    if (!result || result.ok === false) return [];
+    return result.value;
+  } catch {
+    return [];
+  }
 }
 
 export async function exchangeJobberCode(
@@ -284,6 +326,17 @@ const LEAD_NOTES_QUERY = `query ClientLeadNotes($id: EncodedId!) {
         }
       }
     }
+  }
+}`;
+
+const VISITS_QUERY = `query Visits($after: String) {
+  visits(first: 25, after: $after) {
+    nodes {
+      id
+      createdAt
+      client { id emails { address primary } }
+    }
+    pageInfo { hasNextPage endCursor }
   }
 }`;
 
@@ -369,6 +422,30 @@ function numericAmount(value: number | string | null | undefined): number | null
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+function visitsFrom(data: GraphqlData): { rows: JobberVisitRow[]; next: string | null } {
+  const connection = data.visits as {
+    nodes?: Array<{
+      id?: string;
+      createdAt?: string;
+      client?: { id?: string; emails?: Array<{ address?: string | null; primary?: boolean | null }> };
+    }>;
+    pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+  } | null;
+  const rows: JobberVisitRow[] = [];
+  for (const node of connection?.nodes ?? []) {
+    if (!node.id || !node.createdAt) continue;
+    rows.push({
+      id: node.id,
+      created_at: node.createdAt,
+      client_id: node.client?.id ?? null,
+      email: emailFrom(node.client?.emails),
+    });
+  }
+  const cursor = connection?.pageInfo?.endCursor;
+  const next = connection?.pageInfo?.hasNextPage && cursor ? cursor : null;
+  return { rows, next };
 }
 
 function emailFrom(emails: Array<{ address?: string | null; primary?: boolean | null }> | undefined): string | null {

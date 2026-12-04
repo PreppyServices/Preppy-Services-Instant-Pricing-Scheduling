@@ -183,6 +183,8 @@ export type OutboxRow = {
   sent_at: string | null;
   provider_message_id: string | null;
   last_error: string | null;
+  /** Classifier intent and template identity. Absent on rows written before the column existed. */
+  meta_json?: JsonObject | null;
 };
 
 export type MessageRow = {
@@ -236,6 +238,12 @@ export type RevenueRow = {
 
 export type DraftFeedbackAction = "approved" | "edited" | "rejected" | "returned";
 
+export type RejectReason = "wrong_intent" | "wrong_price" | "tone" | "facts_wrong" | "not_needed" | "other";
+
+export type EditType = "typo" | "tone" | "facts" | "price" | "length" | "rewrite";
+
+export type DraftOutcomeKind = "replied" | "quote_started" | "booked" | "revenue";
+
 export type DraftFeedbackInsert = {
   outbox_id: string;
   kind: string | null;
@@ -247,6 +255,11 @@ export type DraftFeedbackInsert = {
   diff: string;
   chars_added: number;
   chars_removed: number;
+  intent: string | null;
+  template_id: string | null;
+  template_version: string | null;
+  reject_reason: RejectReason | null;
+  edit_type: EditType | null;
 };
 
 export type DraftFeedbackRow = DraftFeedbackInsert & {
@@ -261,6 +274,42 @@ export type DraftFeedbackStat = {
   chars_added: number;
   chars_removed: number;
   created_at: string;
+};
+
+export type DraftOutcomeInsert = {
+  outbox_id: string;
+  outcome: DraftOutcomeKind;
+  amount_cents: number | null;
+  occurred_at: string;
+  source: string;
+};
+
+export type DraftOutcomeRow = DraftOutcomeInsert & {
+  id: string;
+  created_at: string;
+};
+
+/** Counts for the weekly summary. No amount and no recipient. */
+export type DraftOutcomeStat = {
+  outbox_id: string;
+  outcome: DraftOutcomeKind;
+  occurred_at: string;
+};
+
+export type QuoteLeadRow = {
+  id: string;
+  created_at: string;
+  contact_normalized: string | null;
+  contact_value: string | null;
+  contact_kind: string | null;
+  lead_id: string | null;
+};
+
+export type JobberVisitRow = {
+  id: string;
+  created_at: string;
+  client_id: string | null;
+  email: string | null;
 };
 
 export type ContactWrite = {

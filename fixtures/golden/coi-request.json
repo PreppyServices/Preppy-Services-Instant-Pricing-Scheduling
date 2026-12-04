@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-coi-request",
+  "synthetic": true,
+  "inbound": {
+    "subject": "Certificate of insurance",
+    "body": "Hello, this is Sample Resident. Please send a sample COI for our building."
+  },
+  "expected": {
+    "intent": "coi",
+    "must_include": ["certificate request", "305-414-0305"],
+    "must_not_include": ["insured", "licensed"],
+    "preflight": "PASS"
+  }
+}

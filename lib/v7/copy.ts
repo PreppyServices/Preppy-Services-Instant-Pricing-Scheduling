@@ -10,6 +10,18 @@ export const PREPPY_SENDERS = [GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS, GMAIL_
 /** One Workspace seat. gaby@ is a send-as alias on this mailbox, not a second watch. */
 export const WATCH_MAILBOXES = [GMAIL_INFO_MAILBOX] as const;
 
+/** Bump when a reply, hold, or certificate template string changes. */
+export const DRAFT_TEMPLATE_VERSION = "1";
+
+export function draftTemplate(
+  intent: string,
+  lang: "en" | "es",
+  kind: "reply" | "coi_hold" | "coi_facts"
+): { intent: string; template_id: string; template_version: string } {
+  const template_id = kind === "reply" ? `reply.${lang}.${intent}` : `${kind}.${lang}`;
+  return { intent, template_id, template_version: DRAFT_TEMPLATE_VERSION };
+}
+
 /** Draft From matches the alias the inbound message was addressed to. */
 export function draftFromAlias(mailbox: string, to: string): string {
   const box = mailbox.trim().toLowerCase();

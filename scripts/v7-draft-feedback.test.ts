@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { GOOGLE_REVIEW_URL, reviewRequestBody } from "../lib/v7/copy.ts";
-import { mondayIsoWeek } from "../lib/v7/draft-feedback.ts";
+import { classifyDraftEdit, mondayIsoWeek, recordDraftOutcomes } from "../lib/v7/draft-feedback.ts";
+import { processInboundGmail } from "../lib/v7/gmail-reply-loop.ts";
 import { handleOpsApprove } from "../lib/v7/ops-desk.ts";
 import { handleOpsHealth } from "../lib/v7/ops-health.ts";
 import { signSession } from "../lib/v7/ops-auth.ts";
@@ -126,7 +127,10 @@ check(!!editedRow?.diff.includes("today") && !!editedRow.diff.includes("Your vis
 check(editedRow?.original_body === plainBody && editedRow.final_body.includes("today") === true, "the edited row keeps the original and final body");
 check((editedRow?.chars_added ?? 0) > 0, "an edit records chars added");
 check(rejectedRow?.action === "rejected" && rejectedRow.body_changed === false, "reject records rejected");
+check(rejectedRow?.reject_reason === null && rejectedRow?.edit_type === null, "reject without a reason stores a null reason");
 check(returnedRow?.action === "returned" && returnedRow.kind === "followup_24h", "hold records returned");
+check(plainRow?.intent === null && plainRow?.template_id === null && plainRow?.edit_type === null, "an approve without draft meta stores null intent and template");
+check(editedRow?.edit_type === "tone", "the small wording edit is classified as tone");
 
 const failed = createMemoryStore();
 const failedDraft = await ready(failed, plainBody, "yes", "fail");
@@ -174,6 +178,11 @@ for (const seed of seeds) {
     diff: seed.diff ?? "",
     chars_added: seed.chars_added ?? 0,
     chars_removed: seed.chars_removed ?? 0,
+    intent: null,
+    template_id: null,
+    template_version: null,
+    reject_reason: null,
+    edit_type: null,
   });
   const saved = weekly.feedback[weekly.feedback.length - 1];
   if (saved) saved.created_at = seed.created_at;
@@ -220,6 +229,8 @@ check(quiet.events.filter((row) => row.kind === "draft_feedback_weekly").length 
 let postedUrl = "";
 let postedBody = "";
 let listedUrl = "";
+let outcomeUrl = "";
+let outcomePosts = 0;
 const remote = createPostgrestStore(
   { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role" },
   async (input, init) => {
@@ -232,6 +243,11 @@ const remote = createPostgrestStore(
     if (url.includes("/rest/v1/preppy_draft_feedback")) {
       listedUrl = url;
       return new Response(JSON.stringify([{ kind: "yes", action: "edited", chars_added: 4, chars_removed: 1, created_at: insideAt, original_body: POISON_BODY }]), { status: 200 });
+    }
+    if (url.includes("/rest/v1/preppy_draft_outcomes") && init?.method === "POST") {
+      outcomePosts += 1;
+      outcomeUrl = url;
+      return new Response(null, { status: outcomePosts > 1 ? 409 : 201 });
     }
     return new Response("[]", { status: 200 });
   }
@@ -251,16 +267,268 @@ try {
     diff: `+${POISON_BODY}`,
     chars_added: 4,
     chars_removed: 1,
+    intent: "yes",
+    template_id: "reply.en.yes",
+    template_version: "1",
+    reject_reason: null,
+    edit_type: "tone",
   });
 } catch (error) {
   thrownStatus = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 0;
   thrownMessage = error instanceof Error ? error.message : "";
 }
-check(postedUrl.includes("/rest/v1/preppy_draft_feedback") && postedBody.includes("\"action\":\"edited\"") && postedBody.includes("today") === false, "feedback posts to preppy_draft_feedback");
+check(postedUrl.includes("/rest/v1/preppy_draft_feedback") && postedBody.includes("\"action\":\"edited\"") && postedBody.includes("\"template_id\":\"reply.en.yes\"") && postedBody.includes("today") === false, "feedback posts to preppy_draft_feedback");
 check(thrownStatus === 503 && thrownMessage === "draft_feedback_write_failed" && !thrownMessage.includes(POISON_BODY), "a postgrest feedback failure exposes only the HTTP status");
 const listed = await remote?.listDraftFeedbackBetween(outsideAt, new Date(mondayMs).toISOString());
 check(listedUrl.includes("select=kind,action,chars_added,chars_removed,created_at") && !listedUrl.includes("original_body") && !listedUrl.includes("diff="), "the weekly read does not select bodies");
 check(listed?.length === 1 && listed[0]?.action === "edited" && listed[0].chars_added === 4 && !JSON.stringify(listed).includes(POISON_BODY), "the weekly read drops body columns");
+const firstOutcome = await remote?.insertDraftOutcome({
+  outbox_id: "ob-remote",
+  outcome: "replied",
+  amount_cents: null,
+  occurred_at: insideAt,
+  source: "gmail",
+});
+const secondOutcome = await remote?.insertDraftOutcome({
+  outbox_id: "ob-remote",
+  outcome: "replied",
+  amount_cents: null,
+  occurred_at: insideAt,
+  source: "gmail",
+});
+check(firstOutcome === "inserted" && secondOutcome === "duplicate", "a repeated outcome insert is a duplicate");
+check(outcomeUrl.includes("/rest/v1/preppy_draft_outcomes") && outcomeUrl.includes("on_conflict=outbox_id,outcome"), "outcomes post through the unique key");
+check(!outcomeUrl.includes(POISON_BODY) && !outcomeUrl.includes("neighbor@"), "the outcome url has no body or recipient");
+
+const before = "Hello, we noted your yes. Call or text 305-414-0305.";
+const typo = classifyDraftEdit(before, "Hello, we noted your yes. Call or text 305-414-0305!");
+const price = classifyDraftEdit(`${before} The visit is $40.`, `${before} The visit is $50.`);
+const facts = classifyDraftEdit(`${before} https://quote.preppyservices.com/book`, `${before} https://quote.preppyservices.com/access`);
+const length = classifyDraftEdit(before, `${before} We can walk the balcony once building access is confirmed with the office.`);
+const rewrite = classifyDraftEdit(
+  "Hello, we noted your yes and will confirm the building, the unit, and the weekday before any visit is booked. Call or text 305-414-0305.",
+  "Thanks for the note. A person will review the photos, the gate code, and the service day, then write back with the next step. Call or text 305-414-0305."
+);
+check(typo === "typo" && price === "price" && facts === "facts" && length === "length" && rewrite === "rewrite", "edit type follows diff size, dollar figures, and URLs");
+
+const learned = createMemoryStore();
+const drafted = await processInboundGmail(learned, {
+  mailbox: "info@preppyservices.com",
+  messageId: "gmail-weekly-1",
+  threadId: "thread-weekly",
+  labelIds: [],
+  from: "Sample Resident <sample.resident@example.com>",
+  to: "info@preppyservices.com",
+  subject: "Booking question",
+  body: "Hello, this is Sample Resident. Can I book a weekly cleaning?",
+  receivedAt: nowIso,
+}, nowIso);
+check(drafted.action === "draft", "a weekly booking question becomes a draft");
+const draftedId = drafted.action === "draft" ? drafted.outboxId : "";
+const draftedRow = learned.outbox.get(draftedId);
+const draftedMeta = draftedRow?.meta_json as { intent?: string; template_id?: string; template_version?: string } | null;
+check(draftedMeta?.intent === "weekly" && draftedMeta.template_id === "reply.en.weekly" && draftedMeta.template_version === "1", "the outbox meta stores the classifier intent and template");
+const learnedApprove = await approve(learned, draftedId, { action: "approve" });
+const learnedFeedback = learned.feedback.find((row) => row.outbox_id === draftedId);
+check(learnedApprove.status === 200 && learnedFeedback?.intent === "weekly" && learnedFeedback.template_id === "reply.en.weekly" && learnedFeedback.template_version === "1", "approve copies intent and template onto the feedback row");
+
+const reasoned = await ready(learned, plainBody, "yes", "reasoned");
+const invalid = await ready(learned, plainBody, "yes", "invalid-reason");
+const priceEdit = await ready(learned, plainBody, "yes", "price-edit");
+await learned.updateOutbox(reasoned.id, { meta_json: { intent: "yes", template_id: "reply.en.yes", template_version: "1" } });
+const reasonResponse = await approve(learned, reasoned.id, { action: "reject", reject_reason: "wrong_price" });
+const invalidResponse = await approve(learned, invalid.id, { action: "reject", reject_reason: "nope" });
+const priceResponse = await approve(learned, priceEdit.id, {
+  action: "approve",
+  edited_body: "Hello, we noted your yes. See https://quote.preppyservices.com for the building. Call or text 305-414-0305.",
+});
+const reasonRow = learned.feedback.find((row) => row.outbox_id === reasoned.id);
+const invalidRow = learned.feedback.find((row) => row.outbox_id === invalid.id);
+const priceRow = learned.feedback.find((row) => row.outbox_id === priceEdit.id);
+check(reasonResponse.status === 200 && reasonRow?.reject_reason === "wrong_price" && reasonRow.action === "rejected", "reject stores the optional reason");
+check(invalidResponse.status === 200 && learned.outbox.get(invalid.id)?.status === "canceled" && invalidRow?.reject_reason === null, "an unknown reject reason does not block reject");
+check(priceResponse.status === 200 && priceRow?.action === "edited" && priceRow.edit_type === "facts", "an edited URL is a facts edit");
+
+const OUTCOME_BODY = "OUTCOMEBODY Call or text 305-414-0305.";
+const outcomes = createMemoryStore();
+const replyContact = await outcomes.insertContact({
+  kind: "other",
+  email_normalized: "sample.resident@example.com",
+});
+const quoteContact = await outcomes.insertContact({
+  kind: "other",
+  email_normalized: "quote.resident@example.com",
+  first_touch_json: { lead_id: "lead-sample-1" },
+});
+const bookedContact = await outcomes.insertContact({
+  kind: "other",
+  email_normalized: "booked.resident@example.com",
+  jobber_client_id: "jobber-client-1",
+});
+const revenueContact = await outcomes.insertContact({
+  kind: "other",
+  email_normalized: "revenue.resident@example.com",
+});
+await outcomes.insertMessage({
+  channel: "gmail",
+  direction: "inbound",
+  provider_message_id: "src-reply",
+  thread_key: "thread-reply",
+  mailbox: "info@preppyservices.com",
+  contact_id: replyContact.id,
+  from_handle: "sample.resident@example.com",
+  to_handle: "info@preppyservices.com",
+  body_text: "earlier note",
+  received_at: "2026-12-05T12:00:00.000Z",
+  is_real_human: true,
+  parsed_intent: "weekly",
+  parser_json: {},
+});
+await outcomes.insertMessage({
+  channel: "gmail",
+  direction: "inbound",
+  provider_message_id: "reply-after",
+  thread_key: "thread-reply",
+  mailbox: "info@preppyservices.com",
+  contact_id: replyContact.id,
+  from_handle: "sample.resident@example.com",
+  to_handle: "info@preppyservices.com",
+  body_text: OUTCOME_BODY,
+  received_at: "2026-12-06T18:00:00.000Z",
+  is_real_human: true,
+  parsed_intent: null,
+  parser_json: {},
+});
+const sentAt = "2026-12-06T15:00:00.000Z";
+async function sentDraft(dedupe: string, templateId: string, contactId: string, recipient: string, sourceMessageId: string | null) {
+  const row = await ready(outcomes, OUTCOME_BODY, "yes", dedupe);
+  await outcomes.updateOutbox(row.id, {
+    status: "sent",
+    sent_at: sentAt,
+    contact_id: contactId,
+    source_message_id: sourceMessageId,
+    recipient,
+    meta_json: { intent: "yes", template_id: templateId, template_version: "1" },
+  });
+  return row.id;
+}
+const replyId = await sentDraft("sent-reply", "reply.en.weekly", replyContact.id, "sample.resident@example.com", "src-reply");
+const quoteId = await sentDraft("sent-quote", "reply.en.yes", quoteContact.id, "quote.resident@example.com", null);
+const bookedId = await sentDraft("sent-booked", "reply.en.photos", bookedContact.id, "booked.resident@example.com", null);
+const revenueId = await sentDraft("sent-revenue", "reply.en.member", revenueContact.id, "revenue.resident@example.com", null);
+outcomes.quoteLeads.push(
+  {
+    id: "quote-early",
+    created_at: "2026-12-01T12:00:00.000Z",
+    contact_normalized: "sample.resident@example.com",
+    contact_value: "sample.resident@example.com",
+    contact_kind: "email",
+    lead_id: null,
+  },
+  {
+    id: "quote-after",
+    created_at: "2026-12-06T16:00:00.000Z",
+    contact_normalized: null,
+    contact_value: "someone-else@example.com",
+    contact_kind: "email",
+    lead_id: "lead-sample-1",
+  }
+);
+outcomes.visits.push(
+  { id: "visit-early", created_at: "2026-12-01T12:00:00.000Z", client_id: "jobber-client-1", email: null },
+  { id: "visit-after", created_at: "2026-12-06T17:00:00.000Z", client_id: "jobber-client-1", email: null }
+);
+await outcomes.insertRevenue({
+  source: "jobber",
+  source_event_id: "payment_received:test-invoice",
+  event_type: "payment_received",
+  occurred_at: "2026-12-06T19:00:00.000Z",
+  contact_id: revenueContact.id,
+  building_id: null,
+  service_line: null,
+  amount_usd: 1,
+  jobber_client_id: null,
+  jobber_job_id: null,
+  jobber_invoice_id: "test-invoice",
+  attribution_json: { test: true },
+});
+await outcomes.insertRevenue({
+  source: "jobber",
+  source_event_id: "payment_received:real-invoice",
+  event_type: "payment_received",
+  occurred_at: "2026-12-06T20:00:00.000Z",
+  contact_id: revenueContact.id,
+  building_id: null,
+  service_line: null,
+  amount_usd: 19.99,
+  jobber_client_id: null,
+  jobber_job_id: null,
+  jobber_invoice_id: "real-invoice",
+  attribution_json: { test: false, lead_id: "lead-sample-1" },
+});
+const outcomeRequest = () => new Request("https://quote.preppyservices.com/api/cron/ops-health", { headers: { Authorization: "Bearer cron" } });
+const firstOutcomes = await handleOpsHealth(outcomeRequest(), { cronSecret: "cron", store: outcomes, gmail: healthGmail, nowMs: mondayMs });
+const secondOutcomes = await handleOpsHealth(outcomeRequest(), { cronSecret: "cron", store: outcomes, gmail: healthGmail, nowMs: mondayMs });
+const byOutcome = new Map(outcomes.outcomes.map((row) => [`${row.outbox_id}:${row.outcome}`, row]));
+check(firstOutcomes.status === 200 && secondOutcomes.status === 200, "outcome computation does not block the health mail");
+check(outcomes.outcomes.length === 4, "each sent draft records one outcome and a second run does not add another");
+check(byOutcome.get(`${replyId}:replied`)?.source === "gmail" && byOutcome.get(`${replyId}:replied`)?.occurred_at === "2026-12-06T18:00:00.000Z", "replied is a later inbound on the same thread");
+check(byOutcome.get(`${quoteId}:quote_started`)?.source === "quote_request_exceptions" && byOutcome.get(`${quoteId}:quote_started`)?.occurred_at === "2026-12-06T16:00:00.000Z", "quote_started matches the contact lead id after the send");
+check(byOutcome.get(`${bookedId}:booked`)?.source === "jobber" && byOutcome.get(`${bookedId}:booked`)?.occurred_at === "2026-12-06T17:00:00.000Z", "booked is a later Jobber visit for that client");
+check(byOutcome.get(`${revenueId}:revenue`)?.amount_cents === 1999 && byOutcome.get(`${revenueId}:revenue`)?.source === "jobber", "revenue uses the non test event and stores cents");
+check(!outcomes.outcomes.some((row) => row.amount_cents === 100), "attribution_json.test true is not an outcome");
+const directAgain = await recordDraftOutcomes(outcomes, outcomes.visits);
+void directAgain;
+check(outcomes.outcomes.length === 4, "recording outcomes again is idempotent");
+const outcomeSummary = outcomes.events.find((row) => row.kind === "draft_feedback_weekly");
+const rates = outcomeSummary?.detail.outcome_rates_by_template as Record<string, { sent?: number; replied?: number; quote_started?: number; booked?: number; revenue?: number }> | undefined;
+const outcomeSummaryText = JSON.stringify(outcomeSummary ?? {});
+check(rates?.["reply.en.weekly"]?.sent === 1 && rates["reply.en.weekly"]?.replied === 1, "the weekly summary counts replied by template");
+check(rates?.["reply.en.yes"]?.quote_started === 1 && rates["reply.en.photos"]?.booked === 1 && rates["reply.en.member"]?.revenue === 1, "the weekly summary counts quote, booked, and revenue by template");
+check(!outcomeSummaryText.includes(OUTCOME_BODY) && !outcomeSummaryText.includes("sample.resident@") && !outcomeSummaryText.includes("1999") && !outcomeSummaryText.includes("lead-sample-1"), "the weekly outcome summary has counts only");
+
+const outcomeFailed = createMemoryStore();
+const failedSent = await ready(outcomeFailed, OUTCOME_BODY, "yes", "outcome-fail");
+await outcomeFailed.updateOutbox(failedSent.id, { status: "sent", sent_at: sentAt, recipient: "sample.resident@example.com", source_message_id: "src-fail" });
+await outcomeFailed.insertMessage({
+  channel: "gmail",
+  direction: "inbound",
+  provider_message_id: "src-fail",
+  thread_key: "thread-fail",
+  mailbox: "info@preppyservices.com",
+  contact_id: null,
+  from_handle: "sample.resident@example.com",
+  to_handle: "info@preppyservices.com",
+  body_text: "earlier note",
+  received_at: "2026-12-05T12:00:00.000Z",
+  is_real_human: true,
+  parsed_intent: null,
+  parser_json: {},
+});
+await outcomeFailed.insertMessage({
+  channel: "gmail",
+  direction: "inbound",
+  provider_message_id: "reply-fail",
+  thread_key: "thread-fail",
+  mailbox: "info@preppyservices.com",
+  contact_id: null,
+  from_handle: "sample.resident@example.com",
+  to_handle: "info@preppyservices.com",
+  body_text: OUTCOME_BODY,
+  received_at: "2026-12-06T18:00:00.000Z",
+  is_real_human: true,
+  parsed_intent: null,
+  parser_json: {},
+});
+outcomeFailed.insertDraftOutcome = async () => {
+  const error = new Error("draft_outcome_write_failed");
+  (error as { status?: number }).status = 503;
+  throw error;
+};
+const failedHealth = await handleOpsHealth(outcomeRequest(), { cronSecret: "cron", store: outcomeFailed, gmail: healthGmail, nowMs: Date.parse("2026-12-06T18:00:00.000Z") });
+const outcomeFailure = outcomeFailed.events.find((row) => row.kind === "outcome_write_failed");
+check(failedHealth.status === 200 && outcomeFailure?.ok === false && outcomeFailure.detail.status === 503, "a failed outcome write still sends the health mail");
+check(Object.keys(outcomeFailure?.detail ?? {}).join(",") === "status" && !JSON.stringify(outcomeFailure ?? {}).includes(OUTCOME_BODY) && !JSON.stringify(outcomeFailure ?? {}).includes("sample.resident@"), "the outcome failure log has no body or recipient");
 
 if (failures.length) {
   console.error(failures.join("\n"));

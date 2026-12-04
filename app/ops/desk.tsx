@@ -64,6 +64,7 @@ export default function OpsDesk() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
 
   async function load() {
     const response = await fetch("/api/ops/queue", { cache: "no-store" });
@@ -179,10 +180,35 @@ export default function OpsDesk() {
             {cardNotes[card.id] ? <p className="mt-2 text-sm font-medium text-[#8d2f2f]">{cardNotes[card.id]}</p> : null}
             <pre className="mt-3 whitespace-pre-wrap font-sans text-sm">{card.body}</pre>
             <div className="mt-4 grid grid-cols-2 gap-2">
+              <label className="col-span-2 text-sm">
+                <span className="mb-1 block text-[#5c6b7a]">Optional reject reason</span>
+                <select
+                  value={rejectReasons[card.id] ?? ""}
+                  onChange={(event) => setRejectReasons((prev) => ({ ...prev, [card.id]: event.target.value }))}
+                  className="min-h-12 w-full rounded-full border border-[#d9d0c5] bg-white px-3 text-sm"
+                >
+                  <option value="">No reason</option>
+                  <option value="wrong_intent">Wrong intent</option>
+                  <option value="wrong_price">Wrong price</option>
+                  <option value="tone">Tone</option>
+                  <option value="facts_wrong">Facts wrong</option>
+                  <option value="not_needed">Not needed</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
               <button type="button" disabled={busy !== ""} onClick={() => void post("/api/ops/approve", { id: card.id, action: "approve" })} className="min-h-12 rounded-full bg-[#10233a] px-3 text-sm font-semibold text-white">
                 Approve
               </button>
-              <button type="button" disabled={busy !== ""} onClick={() => void post("/api/ops/approve", { id: card.id, action: "reject" })} className="min-h-12 rounded-full border border-[#10233a] px-3 text-sm font-semibold">
+              <button
+                type="button"
+                disabled={busy !== ""}
+                onClick={() => void post("/api/ops/approve", {
+                  id: card.id,
+                  action: "reject",
+                  ...(rejectReasons[card.id] ? { reject_reason: rejectReasons[card.id] } : {}),
+                })}
+                className="min-h-12 rounded-full border border-[#10233a] px-3 text-sm font-semibold"
+              >
                 Reject
               </button>
               <button type="button" disabled={busy !== ""} onClick={() => void post("/api/ops/approve", { id: card.id, action: "hold" })} className="col-span-2 min-h-12 rounded-full border border-[#d9d0c5] px-3 text-sm">

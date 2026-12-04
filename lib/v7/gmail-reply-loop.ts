@@ -1,4 +1,4 @@
-import { PREPPY_SENDERS, coiFactsBody, coiHoldBody, coiHoldBodyEs, draftFromAlias, replyDraftBody, replyDraftBodyEs } from "./copy";
+import { PREPPY_SENDERS, coiFactsBody, coiHoldBody, coiHoldBodyEs, draftFromAlias, draftTemplate, replyDraftBody, replyDraftBodyEs } from "./copy";
 import { cancelSalesFollowups } from "./followup-clock";
 import {
   automatedSkipReason,
@@ -247,6 +247,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
           contact_id: contact?.id ?? null,
           source_message_id: message.messageId,
           dedupe_key: `gmail:${message.messageId}`,
+          meta_json: draftTemplate("coi", lang, "coi_facts"),
         },
         nowIso
       );
@@ -309,6 +310,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
           contact_id: contact?.id ?? null,
           source_message_id: message.messageId,
           dedupe_key: `gmail:${message.messageId}`,
+          meta_json: draftTemplate(intent, lang, hold ? "coi_hold" : "reply"),
         },
         nowIso
       );
@@ -330,6 +332,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
       contact_id: contact?.id ?? null,
       source_message_id: message.messageId,
       dedupe_key: `gmail:${message.messageId}`,
+      meta_json: draftTemplate(intent, lang, hold ? "coi_hold" : "reply"),
     },
     nowIso
   );

@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-opt-out",
+  "synthetic": true,
+  "inbound": {
+    "subject": "Please remove me",
+    "body": "Hello, this is Sample Resident. Unsubscribe me."
+  },
+  "expected": {
+    "intent": "opt_out",
+    "must_include": [],
+    "must_not_include": ["Call or text"],
+    "preflight": "BLOCK"
+  }
+}
