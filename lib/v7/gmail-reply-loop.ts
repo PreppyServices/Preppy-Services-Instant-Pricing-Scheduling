@@ -1,14 +1,15 @@
 import { PREPPY_SENDERS, coiFactsBody, coiHoldBody, coiHoldBodyEs, draftFromAlias, replyDraftBody, replyDraftBodyEs } from "./copy";
 import { cancelSalesFollowups } from "./followup-clock";
 import {
+  automatedSkipReason,
   currentPricingSource,
   detectInboundLang,
   insuranceFactLines,
   isAngryOrDispute,
-  isAutoReply,
   isSpamOrPitch,
   withoutHistoricalPrices,
 } from "./inbound-guard";
+import { recordOpsEvent } from "./ops-events";
 import { preflightPassed, runPreflight } from "./preflight";
 import { mapGuardCode, recordPreflight } from "./rsi-hook";
 import { mergeSuppressionReason } from "./suppression";
@@ -135,11 +136,22 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     return { action: "duplicate" };
   }
 
-  if (isAutoReply({ subject: message.subject, headers: message.headers })) {
+  const skipReason = automatedSkipReason({
+    from: message.from,
+    subject: message.subject,
+    headers: message.headers,
+  });
+  if (skipReason) {
     await markLatestMessage(store, message.messageId, {
       is_real_human: false,
       handled_at: nowIso,
-      parser_json: { labels: message.labelIds, skipped: "auto_reply" },
+      parser_json: { labels: message.labelIds, skipped: skipReason },
+    });
+    await recordOpsEvent(store, {
+      source: "gmail",
+      kind: "skip",
+      ok: false,
+      detail: { reason: skipReason, gmailMessageId: message.messageId },
     });
     return { action: "skipped_auto" };
   }

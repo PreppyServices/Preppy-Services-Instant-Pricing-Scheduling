@@ -121,6 +121,8 @@ async function readMessage(fetchImpl: typeof fetch, token: string, id: string): 
       "x-autoreply": header("x-autoreply"),
       "x-autorespond": header("x-autorespond"),
       precedence: header("precedence"),
+      "list-id": header("list-id"),
+      "list-unsubscribe": header("list-unsubscribe"),
     },
   };
 }
