@@ -21,6 +21,7 @@ import {
   utmSafeForRecord,
   type UtmParams,
 } from "../lib/batchUtm";
+import { captureLeadTouch } from "../lib/leadAttribution";
 import { trackBookingConversion } from "../lib/googleAds";
 import { emitQuotePixel, type QuotePixelMoment } from "../lib/metaPixel";
 import {
@@ -864,6 +865,26 @@ export default function PreppyLuxuryWidget() {
       return {};
     }
   });
+  // First touch for this browser. A later visit does not replace the lead id
+  // or the UTM values captured here.
+  const [leadTouch] = React.useState(() => {
+    if (typeof window === "undefined") return captureLeadTouch({ search: "", referrer: "", storage: null });
+    try {
+      let durable: Storage | null = null;
+      try {
+        durable = window.localStorage;
+      } catch {
+        durable = null;
+      }
+      return captureLeadTouch({
+        search: window.location.search,
+        referrer: document.referrer,
+        storage: durable,
+      });
+    } catch {
+      return captureLeadTouch({ search: "", referrer: "", storage: null });
+    }
+  });
 
   React.useEffect(() => {
     safeQuotePixel("page_load");
@@ -1235,6 +1256,9 @@ export default function PreppyLuxuryWidget() {
       phone,
       notes: note,
       utm: batchUtm,
+      lead_id: leadTouch.leadId,
+      lead_source: leadTouch.utm.utm_source ?? "",
+      lead_campaign: leadTouch.utm.utm_campaign ?? "",
       buildingNotifyAck: true,
     };
     safeTrack("booking_submitted");
@@ -1306,6 +1330,7 @@ export default function PreppyLuxuryWidget() {
     contactPhone,
     leadId,
     batchUtm,
+    leadTouch,
     loadSlots,
     SCHEDULER_EXEC_URL,
   ]);
@@ -1646,7 +1671,9 @@ export default function PreppyLuxuryWidget() {
                 onOpen={() => setFallbackOpen(true)}
                 prefillProperty={fallbackProperty}
                 prefillUnit={unitDraft.trim()}
-                utm={utmSafeForRecord(batchUtm, [customerName, contactEmail, contactPhone, unitDraft])}
+                utm={utmSafeForRecord(leadTouch.utm, [customerName, contactEmail, contactPhone, unitDraft])}
+                leadId={leadTouch.leadId}
+                referrerHost={leadTouch.referrerHost}
               />
 
               <div id="line-picker">

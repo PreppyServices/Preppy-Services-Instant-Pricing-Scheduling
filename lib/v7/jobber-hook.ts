@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
+import { parseLeadId, parseLeadSourceNotes } from "../leadAttribution";
 import { etDateString } from "../slotRules";
 import { FOUNDING_DEADLINE, foundingMemberBody, reviewRequestBody } from "./copy";
 import { recordOpsEvent } from "./ops-events";
@@ -77,6 +78,7 @@ export type JobberReader = {
   invoice(id: string): Promise<JobberInvoice | JobberResult<JobberInvoice> | null>;
   job(id: string): Promise<JobberJob | JobberResult<JobberJob> | null>;
   paymentInvoiceId?(id: string): Promise<string | JobberResult<string> | null>;
+  leadNotes?(clientId: string): Promise<string[] | JobberResult<string[]> | null>;
 };
 
 export type JobberHookDeps = {
@@ -193,7 +195,7 @@ async function settleInvoice(
   if (read.value.status.toLowerCase() !== "paid") {
     return skip(store, "invoice_not_paid", topic, itemId, { invoiceStatus: read.value.status });
   }
-  const settled = await settlePaid(store, read.value, occurredAt, nowIso, nowMs);
+  const settled = await settlePaid(store, jobber, read.value, occurredAt, nowIso, nowMs);
   if (settled.revenue === "duplicate") {
     recordPreflight(store, { source: "jobber", reasonCode: "duplicate_event" });
   }
@@ -202,13 +204,15 @@ async function settleInvoice(
 
 async function settlePaid(
   store: V7Store,
+  jobber: JobberReader,
   invoice: JobberInvoice,
   occurredAt: string,
   nowIso: string,
   nowMs: number
 ): Promise<JobberProcessResult> {
   const contact = await linkClient(store, invoice.clientId, invoice.clientEmail, nowIso);
-  const attribution = attributionFrom(contact);
+  const notes = await readLeadNotes(jobber, invoice.clientId);
+  const attribution = attributionFrom(contact, notes);
   // Paid invoices are not filtered by amount. A $1 test invoice still continues.
   await recordOpsEvent(store, {
     source: "jobber",
@@ -366,19 +370,52 @@ function serviceLine(contact: SafeContact | null): ServiceLine {
   return "other";
 }
 
-function attributionFrom(contact: SafeContact | null): JsonObject | null {
+const ATTRIBUTION_FIELDS = [
+  "gclid",
+  "fbclid",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+  "referrer_host",
+  "lead_id",
+] as const;
+
+function attributionFrom(contact: SafeContact | null, notes: readonly string[]): JsonObject | null {
   const touch = contact?.first_touch_json;
-  if (!isRecord(touch)) return null;
-  const nested = isRecord(touch.attribution) ? touch.attribution : {};
-  const keys = ["gclid", "fbclid", "utm_source", "utm_medium", "utm_campaign"] as const;
+  const nested = touch && isRecord(touch) && isRecord(touch.attribution) ? touch.attribution : {};
   const out: JsonObject = {};
-  for (const key of keys) {
-    const top = typeof touch[key] === "string" ? touch[key] : null;
-    const inner = typeof nested[key] === "string" ? nested[key] : null;
-    const value = top ?? inner;
-    if (typeof value === "string" && value) out[key] = value;
+  if (isRecord(touch)) {
+    for (const key of ATTRIBUTION_FIELDS) {
+      const top = typeof touch[key] === "string" ? touch[key] : null;
+      const inner = typeof nested[key] === "string" ? nested[key] : null;
+      const value = top ?? inner;
+      if (typeof value !== "string" || !value) continue;
+      if (key === "lead_id") {
+        const leadId = parseLeadId(value);
+        if (leadId) out.lead_id = leadId;
+        continue;
+      }
+      out[key] = value;
+    }
+    if (touch.test === true || nested.test === true) out.test = true;
   }
+  const fromNote = parseLeadSourceNotes(notes);
+  if (fromNote.leadId) out.lead_id = fromNote.leadId;
+  if (fromNote.utmSource) out.utm_source = fromNote.utmSource;
+  if (fromNote.utmCampaign) out.utm_campaign = fromNote.utmCampaign;
   return Object.keys(out).length ? out : null;
+}
+
+async function readLeadNotes(jobber: JobberReader, clientId: string | null): Promise<string[]> {
+  if (!clientId || !jobber.leadNotes) return [];
+  try {
+    const read = unwrapList(await jobber.leadNotes(clientId));
+    return read.ok ? read.value : [];
+  } catch {
+    return [];
+  }
 }
 
 function readString(value: unknown): string | null {
@@ -414,6 +451,12 @@ function unwrap<T extends object>(value: T | JobberResult<T> | null | undefined)
     return value as JobberResult<T>;
   }
   return { ok: true, value };
+}
+
+function unwrapList(value: string[] | JobberResult<string[]> | null | undefined): JobberResult<string[]> {
+  if (Array.isArray(value)) return { ok: true, value: value.filter((item) => typeof item === "string") };
+  if (value && typeof value === "object" && "ok" in value) return value;
+  return { ok: false, step: "graphql", status: "graphql_errors" };
 }
 
 function unwrapId(value: string | JobberResult<string> | null | undefined): JobberResult<string> {

@@ -37,9 +37,14 @@ test("submitting the fallback form saves the lead before confirming", async ({ p
   );
   await form.locator("[data-fallback-submit]").click();
   const request = await lead;
-  const body = request.postDataJSON() as { service_type?: string; property_name_or_address?: string };
+  const body = request.postDataJSON() as {
+    service_type?: string;
+    property_name_or_address?: string;
+    lead_id?: string;
+  };
   expect(body.service_type).toBe("Balcony glass");
   expect(body.property_name_or_address).toBe("ZZZ Save First Tower");
+  expect(body.lead_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   const confirmation = page.locator("[data-fallback-confirmation]");
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText(PHONE);
@@ -51,6 +56,38 @@ test("submitting the fallback form saves the lead before confirming", async ({ p
   }
   await expect(confirmation).not.toContainText("\u2014");
   await expect(confirmation).not.toContainText("\u2013");
+});
+
+test("a later visit keeps the first quote lead source", async ({ page }) => {
+  await page.goto("/?utm_source=google&utm_medium=cpc&utm_campaign=balcony&utm_content=gran&utm_term=glass&gclid=GCL.test_id&fbclid=IwAR.test_id");
+  await expect(page.locator("[data-residence-search]")).toBeVisible();
+  await page.goto("/?utm_source=newsletter&utm_campaign=later");
+  await page.locator("[data-residence-search]").fill("ZZZ Later Tower");
+  const form = page.locator("[data-fallback-quote-form]");
+  await expect(form).toBeVisible();
+  await form.getByRole("button", { name: "Balcony glass", exact: true }).click();
+  await form.getByRole("button", { name: "Once", exact: true }).click();
+  await form.locator("[data-fallback-contact]").fill("3055550145");
+  const lead = page.waitForRequest(
+    (req) => req.method() === "POST" && req.url().endsWith("/api/quote-request")
+  );
+  await form.locator("[data-fallback-submit]").click();
+  const request = await lead;
+  const body = request.postDataJSON() as {
+    lead_id?: string;
+    utm_source?: string;
+    utm_campaign?: string;
+    gclid?: string;
+    utm?: { utm_source?: string; utm_campaign?: string; fbclid?: string };
+  };
+  expect(body.lead_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  expect(body.utm_source).toBe("google");
+  expect(body.utm_campaign).toBe("balcony");
+  expect(body.gclid).toBe("GCL.test_id");
+  expect(body.utm?.utm_source).toBe("google");
+  expect(body.utm?.fbclid).toBe("IwAR.test_id");
+  expect(JSON.stringify(body)).not.toContain("newsletter");
+  await expect(page.locator("[data-fallback-confirmation]")).toBeVisible();
 });
 
 test("a failed photo upload leaves the saved confirmation in place", async ({ page }) => {

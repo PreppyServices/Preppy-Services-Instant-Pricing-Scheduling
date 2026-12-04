@@ -27,6 +27,9 @@ export type BookingWriteSource = {
   notes: string;
   accessNotes: string;
   intro: boolean;
+  leadId?: string | null;
+  leadSource?: string | null;
+  leadCampaign?: string | null;
 };
 
 export type JobberVisitWrite = {
@@ -44,6 +47,9 @@ export type JobberVisitWrite = {
   name: string;
   accessNotes: string;
   intro: boolean;
+  leadId?: string | null;
+  leadSource?: string | null;
+  leadCampaign?: string | null;
 };
 
 export type JobberBookingWritePayload = {
@@ -100,6 +106,9 @@ export function mapJobberBookingWrite(source: BookingWriteSource): JobberBooking
     name: source.name,
     accessNotes,
     intro: source.intro,
+    leadId: source.leadId ?? null,
+    leadSource: source.leadSource ?? null,
+    leadCampaign: source.leadCampaign ?? null,
   };
   return {
     job: { ...shared, record: "job" },

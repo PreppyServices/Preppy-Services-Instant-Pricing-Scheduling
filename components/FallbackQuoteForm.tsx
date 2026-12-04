@@ -29,6 +29,8 @@ type FallbackQuoteFormProps = {
   prefillProperty: string;
   prefillUnit: string;
   utm: UtmParams;
+  leadId?: string | null;
+  referrerHost?: string | null;
 };
 
 function errorText(reason: ClientReason, copy: FallbackCopy): string {
@@ -81,6 +83,8 @@ export default function FallbackQuoteForm({
   prefillProperty,
   prefillUnit,
   utm,
+  leadId = null,
+  referrerHost = null,
 }: FallbackQuoteFormProps) {
   const copy = fallbackCopy(lang);
   const [service, setService] = useState<FallbackService | "">("");
@@ -229,6 +233,10 @@ export default function FallbackQuoteForm({
           utm_source: utm.utm_source ?? "",
           utm_medium: utm.utm_medium ?? "",
           utm_campaign: utm.utm_campaign ?? "",
+          utm_content: utm.utm_content ?? "",
+          utm_term: utm.utm_term ?? "",
+          ...(leadId ? { lead_id: leadId } : {}),
+          ...(referrerHost ? { referrer_host: referrerHost } : {}),
         }),
         signal: AbortSignal.timeout(15000),
       });
