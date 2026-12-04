@@ -3,6 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { etDateString } from "../slotRules";
 import { FOUNDING_DEADLINE, foundingMemberBody, reviewRequestBody } from "./copy";
 import { preflightPassed, runPreflight } from "./preflight";
+import { recordPreflight } from "./rsi-hook";
 import { isRecord, type V7Store } from "./store";
 import type { JsonObject, SafeContact, ServiceLine } from "./types";
 
@@ -70,7 +71,10 @@ export async function handleJobberHook(request: Request, deps: JobberHookDeps): 
   if (!secret) return new Response(null, { status: 401 });
   const raw = Buffer.from(await request.arrayBuffer());
   const header = request.headers.get("x-jobber-hmac-sha256") ?? "";
-  if (!header || !jobberSignatureMatches(raw, secret, header)) return new Response(null, { status: 401 });
+  if (!header || !jobberSignatureMatches(raw, secret, header)) {
+    recordPreflight(deps.store, { source: "jobber", reasonCode: "bad_hmac" });
+    return new Response(null, { status: 401 });
+  }
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(raw.toString("utf8"));
@@ -97,7 +101,11 @@ export async function processJobberEvent(
   if (topic.startsWith("INVOICE")) {
     const invoice = await jobber.invoice(event.itemId);
     if (!invoice || invoice.status.toLowerCase() !== "paid") return { revenue: "skipped", review: false, founding: false };
-    return settlePaid(store, invoice, event.occurredAt ?? nowIso, nowIso, nowMs);
+    const settled = await settlePaid(store, invoice, event.occurredAt ?? nowIso, nowIso, nowMs);
+    if (settled.revenue === "duplicate") {
+      recordPreflight(store, { source: "jobber", reasonCode: "duplicate_event" });
+    }
+    return settled;
   }
   if (topic.startsWith("JOB")) {
     const job = await jobber.job(event.itemId);

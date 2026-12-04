@@ -36,6 +36,7 @@ Set these on the quote project for Production. Leave Preview without the owner p
 | `GOOGLE_ADS_DATA_MANAGER_TOKEN` | Bearer token for `https://datamanager.googleapis.com/v1/events:ingest` |
 | `META_DATASET_ID` | Conversions API dataset |
 | `META_CAPI_ACCESS_TOKEN` | Meta dataset token |
+| `META_API_VERSION` | Graph version for Conversions API. Optional. Defaults to `v24.0`. Must match `v` plus digits, a dot, and digits, or the code falls back to `v24.0`. `v21.0` retires on January 21, 2027. |
 
 Missing ad tokens keep `/api/cron/attribution-sync` and `/api/ops/attribution` in dry run. They never fall back to the legacy Google Ads offline conversion upload.
 
@@ -47,7 +48,7 @@ Missing ad tokens keep `/api/cron/attribution-sync` and `/api/ops/attribution` i
 4. Open the first cron URL once with `Authorization: Bearer $CRON_SECRET`, or wait for the daily run. That calls `users.watch` and stores `ops.gmail_history`. Leave that fact unlocked so the cursor can move. Do not lock it.
 5. Jobber Developer Center: subscribe `INVOICE_UPDATE` and the job update topic Jobber actually lists. Point them at `https://quote.preppyservices.com/api/hooks/jobber`. Copy the webhook secret into `JOBBER_WEBHOOK_SECRET`. There is no assumed `INVOICE_PAID` topic.
 6. Google Ads: create a Data Manager destination for the customer id. This path is `events:ingest`, not the offline conversion job API that blocks new uploads after June 15, 2026.
-7. Meta Events Manager: create the dataset and a Conversions API token. The export uses `hashed_email_meta` and `hashed_phone_meta` from the view.
+7. Meta Events Manager: create the dataset and a Conversions API token. The export uses `hashed_email_meta` and `hashed_phone_meta` from the view. Set `META_API_VERSION` only when you want a version other than `v24.0`. Do not point new traffic at `v21.0`.
 8. Log in at `https://quote.preppyservices.com/ops/login` from the phone. Confirm the banner says sending is off. Approve a draft and confirm it does not leave the building.
 9. Only after that check, unlock `ops.sending_enabled` in SQL with `set local preppy.fact_unlock` to a reason of at least 12 characters and `set local preppy.actor` to `joe`, then set `value_json` to boolean `true`. The sender accepts nothing else.
 

@@ -2,6 +2,7 @@ import { ATTRIBUTION_KEYS, sanitizeUtmValue, type UtmParams } from "../batchUtm"
 import { coiHoldBody, followupBody } from "./copy";
 import { hashesForSubmit, normalizeEmail, toE164 } from "./hashes";
 import { preflightPassed, runPreflight } from "./preflight";
+import { recordPreflight } from "./rsi-hook";
 import { createPostgrestStore, isRecord, type PostgrestEnv, type V7Store } from "./store";
 import type { ContactKind, JsonObject, SafeContact } from "./types";
 
@@ -47,7 +48,10 @@ export async function attachQuoteBackbone(input: QuoteBackboneInput): Promise<{
     await input.store.updateContact(contact.id, { building_id: building.id, unit_number: input.lead.unit || null });
   }
   const fresh = contact ? (await input.store.getSafeContact(contact.id)) ?? contact : null;
-  if (hold) await stageHold(input.store, fresh, input.lead, input.requestId, nowIso);
+  if (hold) {
+    recordPreflight(input.store, { source: "quote", reasonCode: "coi_hold" });
+    await stageHold(input.store, fresh, input.lead, input.requestId, nowIso);
+  }
   if (input.createJobberRequest) {
     try {
       await input.createJobberRequest({ requestId: input.requestId, lead: input.lead, contactId: fresh?.id ?? null });

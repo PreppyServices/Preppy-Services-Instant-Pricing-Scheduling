@@ -1,5 +1,6 @@
 import { PREPPY_SENDERS, coiHoldBody, replyDraftBody } from "./copy";
 import { preflightPassed, runPreflight } from "./preflight";
+import { mapGuardCode, recordPreflight } from "./rsi-hook";
 import { mergeSuppressionReason } from "./suppression";
 import type { V7Store } from "./store";
 import { isRecord } from "./store";
@@ -115,7 +116,10 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     parsed_intent: null,
     parser_json: { labels: message.labelIds },
   });
-  if (inserted === "duplicate") return { action: "duplicate" };
+  if (inserted === "duplicate") {
+    recordPreflight(store, { source: "gmail", reasonCode: "duplicate_event" });
+    return { action: "duplicate" };
+  }
 
   const contact = await store.findContactByEmail(from);
   const optOut = detectOptOut(message.body);
@@ -179,6 +183,10 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     suppressedAt: contact?.suppressed_at,
   });
   if (!preflightPassed(report) || contact?.suppressed_at) {
+    const code = contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed")
+      ? "suppression_block"
+      : mapGuardCode(report.violations[0]?.code ?? "preflight_block");
+    recordPreflight(store, { source: "gmail", reasonCode: code });
     await markLatestMessage(store, message.messageId, { contact_id: contact?.id ?? null, parsed_intent: intent });
     return { action: "blocked", intent: draftIntent };
   }
@@ -204,7 +212,11 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     parsed_intent: intent,
     outbox_id: drafted !== "duplicate" && drafted !== "blocked" ? drafted.id : null,
   });
-  if (drafted === "duplicate" || drafted === "blocked") return { action: "blocked", intent: draftIntent };
+  if (drafted === "duplicate" || drafted === "blocked") {
+    if (drafted === "duplicate") recordPreflight(store, { source: "gmail", reasonCode: "duplicate_event" });
+    return { action: "blocked", intent: draftIntent };
+  }
+  if (hold) recordPreflight(store, { source: "gmail", reasonCode: "coi_hold", outboxId: drafted.id });
   return { action: "draft", outboxId: drafted.id, status: drafted.status, intent: draftIntent };
 }
 

@@ -51,6 +51,14 @@ export type ComplianceUpsert = {
   notes: string;
 };
 
+export type ExceptionInsert = {
+  category: "rsi_draft_edit" | "rsi_preflight" | "login_lockout";
+  severity: "info";
+  reason_code: string;
+  source: string;
+  detail_json: JsonObject;
+};
+
 export type V7Store = {
   sendingEnabled(): Promise<boolean>;
   getFact(key: string): Promise<unknown>;
@@ -80,6 +88,7 @@ export type V7Store = {
   listRevenue(): Promise<RevenueRow[]>;
   listAttribution(): Promise<AttributionExportRow[]>;
   patchQuoteUtm(id: string, utm: JsonObject): Promise<void>;
+  insertException(row: ExceptionInsert): Promise<void>;
 };
 
 type MemoryContact = ContactWrite & {
@@ -185,6 +194,7 @@ export function createMemoryStore(): V7Store & {
   facts: Map<string, unknown>;
   quotes: Map<string, JsonObject>;
   attribution: AttributionExportRow[];
+  exceptions: ExceptionInsert[];
 } {
   const contacts = new Map<string, MemoryContact>();
   const buildings = new Map<string, BuildingRow>();
@@ -195,6 +205,7 @@ export function createMemoryStore(): V7Store & {
   const facts = new Map<string, unknown>();
   const quotes = new Map<string, JsonObject>();
   const attribution: AttributionExportRow[] = [];
+  const exceptions: ExceptionInsert[] = [];
   facts.set("ops.sending_enabled", false);
 
   function safeById(id: string): SafeContact | null {
@@ -408,9 +419,12 @@ export function createMemoryStore(): V7Store & {
     async patchQuoteUtm(id, utm) {
       quotes.set(id, utm);
     },
+    async insertException(row) {
+      exceptions.push(JSON.parse(JSON.stringify(row)) as ExceptionInsert);
+    },
   };
 
-  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution });
+  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions });
 }
 
 type StorageConfig = { origin: string; key: string };
@@ -637,6 +651,17 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
         headers: { Prefer: "return=minimal" },
         body: JSON.stringify({ utm_json: utm }),
       });
+    },
+    async insertException(row) {
+      try {
+        await rest(`/rest/v1/preppy_exceptions`, {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(row),
+        });
+      } catch {
+        // A missing table or a network miss must not break the caller.
+      }
     },
   };
 }

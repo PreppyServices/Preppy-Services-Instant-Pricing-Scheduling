@@ -7,8 +7,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildGoogleAudienceMembers, buildGoogleDataManagerEvents, buildMetaEvents, handleOpsAttribution, payloadHasRawPii, syncAttribution, toCsv } from "../lib/v7/attribution.ts";
+import { buildGoogleAudienceMembers, buildGoogleDataManagerEvents, buildMetaEvents, handleOpsAttribution, metaApiVersion, payloadHasRawPii, syncAttribution, toCsv } from "../lib/v7/attribution.ts";
 import { reviewRequestBody } from "../lib/v7/copy.ts";
+import { resetLoginLockout } from "../lib/v7/login-lockout.ts";
+import { flushRsi } from "../lib/v7/rsi-hook.ts";
 import { runFollowupClock } from "../lib/v7/followup-clock.ts";
 import { authorizeGmailPush, decodePubSubPush, handleGmailHook, processGmailNotification, verifyPubSubJwt } from "../lib/v7/gmail-hook.ts";
 import { isPreppySender, processInboundGmail } from "../lib/v7/gmail-reply-loop.ts";
@@ -314,7 +316,12 @@ for (let i = 0; i < 3; i += 1) {
 check(jobberStore.revenue.size === 1, "three INVOICE_UPDATE deliveries leave one revenue row");
 check([...jobberStore.outbox.values()].filter((row) => row.kind === "google_review").length === 1, "one neutral review draft per job");
 const review = [...jobberStore.outbox.values()].find((row) => row.kind === "google_review");
-check(!!review && !/discount|gift|5[\s-]*star|five[\s-]*star/i.test(review.body), "the review draft has no discount, gift, or star demand");
+const reviewBanned = ["5-star", "five-star", "5 star", "five star", "discount", "gift"];
+const reviewText = reviewRequestBody().toLowerCase();
+check(!!review && review.body === reviewRequestBody(), "the staged review draft is the neutral generator");
+for (const phrase of reviewBanned) {
+  check(!reviewText.includes(phrase) && !(review?.body ?? "").toLowerCase().includes(phrase), `t-review-neutral review draft does not contain ${phrase}`);
+}
 check(review?.status === "ready_for_joe", "the review draft waits for Joe");
 check([...jobberStore.outbox.values()].some((row) => row.kind === "founding_member" && row.contact_id === resident.id), "an eligible resident gets one Founding Member draft");
 await processJobberEvent(jobberStore, reader, { data: { webHookEvent: { topic: "INVOICE_UPDATE", itemId: "inv-legacy", occurredAt: nowIso } } }, nowIso, nowMs);
@@ -421,7 +428,20 @@ const synced = await syncAttribution({
 check(synced.google === "sent" && synced.meta === "sent", "configured tokens send both networks");
 check(posted.some((url) => url === "https://datamanager.googleapis.com/v1/events:ingest"), "Google uses Data Manager events ingest");
 check(posted.every((url) => !url.includes("googleads.googleapis.com") && !url.includes("uploadClickConversions") && !url.includes("offlineUserDataJobs")), "legacy offline conversion uploads are not called");
-check(posted.some((url) => url.startsWith("https://graph.facebook.com/v21.0/dataset/events")), "Meta uses the v21 dataset events edge");
+check(posted.some((url) => url.startsWith("https://graph.facebook.com/v24.0/dataset/events")), "t-meta-api-version Meta defaults to the v24.0 dataset events edge");
+check(metaApiVersion({}) === "v24.0" && metaApiVersion({ META_API_VERSION: "v21" }) === "v24.0" && metaApiVersion({ META_API_VERSION: "v24.0.1" }) === "v24.0", "t-meta-api-version an invalid META_API_VERSION falls back to v24.0");
+const customPosted: string[] = [];
+const customSync = await syncAttribution({
+  env: { GOOGLE_ADS_CUSTOMER_ID: "1234567890", GOOGLE_ADS_DATA_MANAGER_TOKEN: "ya29", META_DATASET_ID: "dataset", META_CAPI_ACCESS_TOKEN: "meta-token", META_API_VERSION: "v30.1" },
+  store: attrStore,
+  dryRun: false,
+  fetch: async (input) => {
+    customPosted.push(String(input));
+    return new Response("{}", { status: 200 });
+  },
+});
+check(customSync.meta === "sent" && customPosted.some((url) => url.startsWith("https://graph.facebook.com/v30.1/dataset/events")), "t-meta-api-version META_API_VERSION overrides the Graph version");
+check(customPosted.every((url) => !url.includes("/v21.0/")), "t-meta-api-version the override does not call retired v21.0");
 const audience = buildGoogleAudienceMembers([exportRow], "1234567890");
 check(Array.isArray((audience as { audienceMembers?: unknown[] }).audienceMembers) && payloadHasRawPii(audience) === false, "audience member hashes stay hashed");
 check(toCsv([exportRow]).split("\n")[0] === ATTRIBUTION_EXPORT_COLUMNS.join(","), "csv uses the live export columns and nothing else");
@@ -510,6 +530,356 @@ const routes = [
   "vercel.json",
 ];
 for (const route of routes) check(readFileSync(join(root, route), "utf8").length > 0, `${route} exists`);
+
+const rsiDraft = await gmailStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "bea@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Preppy Services",
+    body: "Hello ada@example.com. Call 305-555-0199. Unit 12B. sk_live_abc123secret.\nBest,",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "rsi-edit-1",
+  },
+  nowIso
+);
+check(rsiDraft !== "duplicate" && rsiDraft !== "blocked", "t-rsi-draft-edit a draft is ready for an edit");
+const editId = rsiDraft !== "duplicate" && rsiDraft !== "blocked" ? rsiDraft.id : "";
+const edited = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: editId,
+      action: "approve",
+      edited_subject: "Your visit",
+      edited_body: "Hello, we noted your yes. Call or text 305-414-0305.",
+    }),
+  }),
+  { env: ownerEnv, store: gmailStore, gmail, nowMs }
+);
+await flushRsi();
+const editEvent = gmailStore.exceptions.find((row) => row.category === "rsi_draft_edit");
+const editBlob = JSON.stringify(editEvent ?? {});
+check(edited.status === 200 && gmailStore.outbox.get(editId)?.body.includes("305-414-0305") === true, "t-rsi-draft-edit an edited approve stores the new body");
+check(editEvent?.severity === "info" && editEvent.detail_json.signoff_flag === "removed", "t-rsi-draft-edit logs a scrubbed draft edit with the signoff flag");
+check(!editBlob.includes("ada@example.com") && !editBlob.includes("305-555-0199") && !editBlob.includes("12B") && !editBlob.includes("sk_live_"), "t-rsi-pii-scrub the draft edit log has no raw email, phone, unit, or secret");
+check(editBlob.includes("305-414-0305"), "t-rsi-pii-scrub the business phone stays in the scrubbed diff");
+
+const plainDraft = await gmailStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "bea@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Preppy Services",
+    body: "Hello, we noted your yes. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "rsi-plain-1",
+  },
+  nowIso
+);
+const plainId = plainDraft !== "duplicate" && plainDraft !== "blocked" ? plainDraft.id : "";
+const plainBefore = gmailStore.outbox.get(plainId)?.body;
+const editsBefore = gmailStore.exceptions.filter((row) => row.category === "rsi_draft_edit").length;
+const plain = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: plainId, action: "approve" }),
+  }),
+  { env: ownerEnv, store: gmailStore, gmail, nowMs }
+);
+await flushRsi();
+check(plain.status === 200 && gmailStore.outbox.get(plainId)?.body === plainBefore, "approve without edited_body stays backwards compatible");
+check(gmailStore.exceptions.filter((row) => row.category === "rsi_draft_edit").length === editsBefore, "approve without edits does not log a draft edit");
+
+const dashDraft = await gmailStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "bea@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Preppy Services",
+    body: "Hello \u2014 neighbor. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "rsi-dash-1",
+  },
+  nowIso
+);
+const dashId = dashDraft !== "duplicate" && dashDraft !== "blocked" ? dashDraft.id : "";
+const blockedPreflight = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: dashId, action: "approve" }),
+  }),
+  { env: ownerEnv, store: gmailStore, gmail, nowMs }
+);
+await flushRsi();
+check(blockedPreflight.status === 422 && gmailStore.outbox.get(dashId)?.status === "ready_for_joe", "t-ops-preflight-block a dash still blocks approve");
+check(gmailStore.exceptions.some((row) => row.category === "rsi_preflight" && row.reason_code === "em_dash"), "preflight reason codes log without changing the 422");
+
+const originalInsert = gmailStore.insertException.bind(gmailStore);
+gmailStore.insertException = () => {
+  throw new Error("rsi down");
+};
+const throwDraft = await gmailStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "bea@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Preppy Services",
+    body: "Hello, we noted your yes. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "rsi-throw-1",
+  },
+  nowIso
+);
+const throwId = throwDraft !== "duplicate" && throwDraft !== "blocked" ? throwDraft.id : "";
+const thrownApprove = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: throwId, edited_body: "Hello, we noted your yes today. Call or text 305-414-0305." }),
+  }),
+  { env: ownerEnv, store: gmailStore, gmail, nowMs }
+);
+check(thrownApprove.status === 200, "approve still succeeds when RSI logging throws");
+let releaseSlow: () => void = () => undefined;
+gmailStore.insertException = () => new Promise((resolve) => {
+  releaseSlow = () => resolve();
+});
+const slowDraft = await gmailStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "bea@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Preppy Services",
+    body: "Hello, we noted your yes. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "rsi-slow-1",
+  },
+  nowIso
+);
+const slowId = slowDraft !== "duplicate" && slowDraft !== "blocked" ? slowDraft.id : "";
+const slowStarted = Date.now();
+const slowApprove = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: slowId }),
+  }),
+  { env: ownerEnv, store: gmailStore, gmail, nowMs }
+);
+check(slowApprove.status === 200 && Date.now() - slowStarted < 250, "preflight logging does not delay the approve response");
+releaseSlow();
+await flushRsi();
+gmailStore.insertException = originalInsert;
+
+check(gmailStore.exceptions.some((row) => row.reason_code === "sending_disabled"), "sending_disabled is logged as a preflight reason");
+check(gmailStore.exceptions.some((row) => row.reason_code === "forged_approver"), "forged_approver is logged as a preflight reason");
+check(jobberStore.exceptions.some((row) => row.reason_code === "bad_hmac"), "bad_hmac is logged without changing the 401");
+check(jobberStore.exceptions.some((row) => row.reason_code === "duplicate_event"), "duplicate_event is logged for a repeated invoice");
+check(gmailStore.exceptions.some((row) => row.reason_code === "coi_hold"), "coi_hold is logged for a non approved building");
+
+const flipStore = createMemoryStore();
+flipStore.facts.set("ops.sending_enabled", false);
+const queued = await flipStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "queue@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Queued",
+    body: "Hello, this draft is still waiting. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "flip-queue",
+  },
+  nowIso
+);
+const draftedOnly = await flipStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "draft@example.com",
+    sender: "info@preppyservices.com",
+    subject: "Draft",
+    body: "Hello, this is only a draft. Call or text 305-414-0305.",
+    status: "draft",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "yes",
+    dedupe_key: "flip-draft",
+  },
+  nowIso
+);
+check(queued !== "duplicate" && queued !== "blocked" && draftedOnly !== "duplicate" && draftedOnly !== "blocked", "historical queue rows exist before the flip");
+const queuedId = queued !== "duplicate" && queued !== "blocked" ? queued.id : "";
+const draftOnlyId = draftedOnly !== "duplicate" && draftedOnly !== "blocked" ? draftedOnly.id : "";
+flipStore.facts.set("ops.sending_enabled", true);
+let flipSends = 0;
+const flipGmail = {
+  configured: true,
+  async listHistory() {
+    return { historyId: "1", messages: [] as never[] };
+  },
+  async watch() {
+    return { historyId: "1", expiration: "1" };
+  },
+  async send() {
+    flipSends += 1;
+    return { id: "should-not-send" };
+  },
+};
+await handleGmailWatch(
+  new Request("https://quote.preppyservices.com/api/cron/gmail-watch", { headers: { Authorization: "Bearer cron" } }),
+  { cronSecret: "cron", store: flipStore, gmail: flipGmail, nowMs }
+);
+await runFollowupClock(flipStore, nowMs + 60 * 60 * 1000);
+await syncAttribution({ env: {}, store: flipStore, fetch: async () => new Response("no") });
+const approvedOnly = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: queuedId }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(approvedOnly.status === 200 && flipSends === 0, "t-no-autosend approve does not send when the kill switch flips on");
+check(flipStore.outbox.get(queuedId)?.status === "approved" && flipStore.outbox.get(draftOnlyId)?.status === "draft", "t-no-autosend ready_for_joe and draft rows are not auto-sent");
+const noSessionSend = await handleOpsSend(
+  new Request("https://quote.preppyservices.com/api/ops/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ outbox_id: queuedId }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(noSessionSend.status === 401 && flipSends === 0, "t-no-autosend send without an owner session is refused");
+const missingId = await handleOpsSend(
+  new Request("https://quote.preppyservices.com/api/ops/send", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "send" }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(missingId.status === 400 && flipSends === 0, "t-no-autosend send requires one explicit outbox id");
+const unapprovedSend = await handleOpsSend(
+  new Request("https://quote.preppyservices.com/api/ops/send", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ outbox_id: draftOnlyId }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(unapprovedSend.status === 409 && flipSends === 0 && flipStore.outbox.get(draftOnlyId)?.status === "draft", "t-no-autosend a draft is not sendable");
+const approvedRow = flipStore.outbox.get(queuedId);
+if (approvedRow) approvedRow.approved_by = "mallory";
+const forgedOwner = await handleOpsSend(
+  new Request("https://quote.preppyservices.com/api/ops/send", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ outbox_id: queuedId }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(forgedOwner.status === 409 && flipSends === 0, "t-no-autosend send requires approved_by joe");
+if (approvedRow) approvedRow.approved_by = "joe";
+const explicitSend = await handleOpsSend(
+  new Request("https://quote.preppyservices.com/api/ops/send", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ outbox_id: queuedId }),
+  }),
+  { env: ownerEnv, store: flipStore, gmail: flipGmail, nowMs }
+);
+check(explicitSend.status === 200 && flipSends === 1 && flipStore.outbox.get(queuedId)?.status === "sent", "t-no-autosend one approved outbox id sends only that row");
+check(flipStore.outbox.get(draftOnlyId)?.status === "draft", "t-no-autosend the other queued row stays unsent");
+
+resetLoginLockout();
+const lockBase = Date.parse("2026-12-04T18:00:00.000Z");
+async function attemptLogin(password: string, at: number, forwardedFor: string) {
+  return handleOpsLogin(
+    new Request("https://quote.preppyservices.com/api/ops/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        host: "quote.preppyservices.com",
+        origin: "https://quote.preppyservices.com",
+        "x-forwarded-for": forwardedFor,
+      },
+      body: JSON.stringify({ password }),
+    }),
+    ownerEnv,
+    at,
+    gmailStore
+  );
+}
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  const failed = await attemptLogin("wrong-password", lockBase, "203.0.113.10");
+  check(failed.status === 401, "a failed password before lockout is 401");
+}
+const fifth = await attemptLogin("wrong-password", lockBase, "203.0.113.10");
+await flushRsi();
+check(fifth.status === 429 && fifth.headers.get("retry-after") === "900", "five failed attempts return 429 with Retry-After");
+const fifthBody = (await fifth.json()) as { reason?: string; message?: string };
+check(fifthBody.reason === "login_lockout" && fifthBody.message === "Too many sign in attempts. Try again in 15 minutes.", "lockout message is explicit");
+const duringLock = await attemptLogin(ownerEnv.OPS_OWNER_PASSWORD, lockBase + 1000, "203.0.113.99");
+check(duringLock.status === 429, "a valid password stays locked until the window expires");
+check(gmailStore.exceptions.some((row) => row.category === "login_lockout" && row.reason_code === "login_lockout"), "login_lockout is logged through the RSI hook");
+const afterLock = await attemptLogin(ownerEnv.OPS_OWNER_PASSWORD, lockBase + 15 * 60 * 1000, "203.0.113.10");
+check(afterLock.status === 200, "login works again after the 15 minute lockout");
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  const failed = await attemptLogin("wrong-password", lockBase + 16 * 60 * 1000, "203.0.113.10");
+  check(failed.status === 401, "a successful login resets the failure counter");
+}
+resetLoginLockout();
+for (let attempt = 0; attempt < 5; attempt += 1) {
+  await attemptLogin("wrong-password", lockBase, `198.51.100.${attempt}`);
+}
+const rotated = await attemptLogin(ownerEnv.OPS_OWNER_PASSWORD, lockBase + 1000, "198.51.100.50");
+check(rotated.status === 429, "rotating forwarded IP headers cannot bypass the global lockout");
+
+const gatedContact = await quoteStore.insertContact({
+  kind: "resident",
+  email_normalized: "nobuilding@example.com",
+  lang: "en",
+});
+const gated = await quoteStore.insertOutbox(
+  {
+    channel: "gmail",
+    recipient: "nobuilding@example.com",
+    subject: "Hello",
+    body: "Hello. Call or text 305-414-0305.",
+    status: "ready_for_joe",
+    preflight_report_json: { status: "PASS", violations: [] },
+    created_by: "rsi-test",
+    kind: "resident",
+    contact_id: gatedContact.id,
+    dedupe_key: "gate-resident",
+  },
+  nowIso
+);
+check(gated !== "duplicate" && gated !== "blocked" && gated.status === "preflight_failed", "t-resident-no-building a resident without a building is not queued");
+await quoteStore.updateContact(gatedContact.id, { suppressed_at: nowIso, suppressed_reason: "stop,blacklist" });
+const mergedContact = await quoteStore.updateContact(gatedContact.id, { display_name: "Kept" });
+check(mergedContact?.suppressed_reason === "stop,blacklist" && mergedContact.suppressed_at === nowIso, "t-suppression-survives-merge suppression survives a contact update");
 
 if (failures.length) {
   console.error(failures.join("\n"));
