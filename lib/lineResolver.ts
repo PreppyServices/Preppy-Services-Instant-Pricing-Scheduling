@@ -38,7 +38,9 @@ const BLOCKED_PREFIX = /^(PH|UPH|LPH|TH|TS|TOWNHOUSE|TOWNHOME|PENTHOUSE)/i;
 
 export function quotesByUnit(entry: BuildingPricing | undefined): boolean {
   if (!entry) return false;
-  return (entry.floorBands?.length ?? 0) > 0 || Object.keys(entry.unitOverrides ?? {}).length > 0;
+  // Floor bands switch the widget off the line list. A single unit override
+  // on a last-two-digits building must not do that.
+  return (entry.floorBands?.length ?? 0) > 0;
 }
 
 function compactUnit(unit: string): string {
@@ -147,6 +149,11 @@ function resolveLineKey(entry: BuildingPricing, parsed: ParsedUnit): UnitResolut
   const lines = entry.lines;
   const code = parsed.code;
   if (!code) return { status: "none" };
+  const override = entry.unitOverrides?.[code];
+  if (typeof override === "number") {
+    const line = parsed.line && parsed.line.length === 2 ? parsed.line : code;
+    return { status: "priced", line, regular: override, source: "override" };
+  }
   if (lines[code] !== undefined) {
     return { status: "priced", line: code, regular: lines[code], source: "exact" };
   }
@@ -183,6 +190,6 @@ export function resolveUnitQuote(
   if (!entry) return { status: "none" };
   const parsed = parseUnit(unit);
   if (!parsed.code) return { status: "none" };
-  if (quotesByUnit(entry)) return resolveFloorBands(entry, parsed);
+  if ((entry.floorBands?.length ?? 0) > 0) return resolveFloorBands(entry, parsed);
   return resolveLineKey(entry, parsed);
 }

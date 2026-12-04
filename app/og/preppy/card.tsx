@@ -142,8 +142,7 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
           top: 90,
           width: 900,
           height: 520,
-          background:
-            "radial-gradient(ellipse at center, rgba(196,164,110,0.16) 0%, rgba(196,164,110,0.07) 34%, rgba(0,0,0,0) 66%)",
+          background: "#04101e",
         }}
       />
       {/* Cool atmospheric glow bottom-right */}
@@ -154,8 +153,7 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
           bottom: -120,
           width: 640,
           height: 560,
-          background:
-            "radial-gradient(ellipse at center, rgba(36,82,128,0.24) 0%, rgba(36,82,128,0.10) 38%, rgba(0,0,0,0) 70%)",
+          background: "#061626",
         }}
       />
       {/* Left-weighted scrim — guarantees text contrast on the busy gradient */}
@@ -163,8 +161,7 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
         style={{
           position: "absolute",
           inset: 0,
-          background:
-            "linear-gradient(90deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.40) 34%, rgba(0,0,0,0.10) 64%, rgba(0,0,0,0) 100%)",
+          background: "linear-gradient(90deg, #02060f 0%, #04101e 100%)",
         }}
       />
       {/* Cinematic edge vignette */}
@@ -172,8 +169,7 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
         style={{
           position: "absolute",
           inset: 0,
-          background:
-            "radial-gradient(ellipse at 38% 50%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.34) 100%)",
+          background: "#030c18",
         }}
       />
 
@@ -292,7 +288,6 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
             whiteSpace: "normal",
             wordBreak: "break-word",
             // Subtle lift so the name separates from the gradient
-            textShadow: "0 2px 18px rgba(0,0,0,0.55)",
           }}
         >
           {hero}
@@ -308,7 +303,6 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
               letterSpacing: "-0.01em",
               fontFamily: SERIF,
               whiteSpace: "nowrap",
-              textShadow: "0 2px 14px rgba(0,0,0,0.45)",
             }}
           >
             {sub}
@@ -358,8 +352,7 @@ export function PreppyOgCard({ name, building, unit, lang }: CardParams): ReactE
           right: SAFE_LEFT,
           bottom: 58,
           height: 1,
-          background:
-            "linear-gradient(90deg, rgba(184,153,104,0.55) 0%, rgba(184,153,104,0.30) 46%, rgba(184,153,104,0) 100%)",
+          background: "#8A7244",
         }}
       />
 

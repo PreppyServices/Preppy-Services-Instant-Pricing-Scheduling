@@ -3,7 +3,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Cormorant_Garamond } from "next/font/google";
+import localFont from "next/font/local";
 import { headers } from "next/headers";
 import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
@@ -13,13 +13,17 @@ import { businessJsonLdJson } from "../lib/businessSchema";
 import { GOOGLE_ADS_GTAG_INIT, GOOGLE_ADS_GTAG_SRC } from "../lib/googleAds";
 import { LANG_HEADER, parsePublicLang } from "../lib/publicLang";
 
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
-  style: ["normal", "italic"],
+// Self-hosted. next/font/google crashes on Google's current CSS, which includes
+// extension-less font kit URLs. These are the Latin variable files for the
+// same Cormorant Garamond face, weights 300 through 600.
+const cormorant = localFont({
+  src: [
+    { path: "./fonts/CormorantGaramond-latin.woff2", weight: "300 600", style: "normal" },
+    { path: "./fonts/CormorantGaramond-latin-italic.woff2", weight: "300 600", style: "italic" },
+  ],
   display: "swap",
   variable: "--font-cormorant",
-  adjustFontFallback: true,
+  adjustFontFallback: false,
 });
 
 const SITE_URL = "https://quote.preppyservices.com";

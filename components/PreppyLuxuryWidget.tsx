@@ -784,7 +784,7 @@ export default function PreppyLuxuryWidget() {
         resolvedLine = attempt.line;
         lineSource = attempt.source;
         const catalogHit = pricing[matchedB]?.lines[attempt.line];
-        if (quotesByUnit(pricing[matchedB]) || catalogHit === undefined) {
+        if (attempt.source === "override" || quotesByUnit(pricing[matchedB]) || catalogHit === undefined) {
           bandPrice = attempt.regular;
         }
       } else if (attempt.status === "call" && quotesByUnit(pricing[matchedB])) {
@@ -990,7 +990,7 @@ export default function PreppyLuxuryWidget() {
         setUnitLine(attempt.line);
         setLineSource(attempt.source);
         const catalogHit = pricing[building]?.lines[attempt.line];
-        setBandPrice(catalogHit === undefined ? attempt.regular : null);
+        setBandPrice(attempt.source === "override" || catalogHit === undefined ? attempt.regular : null);
         setCallForQuote(false);
         return;
       }
@@ -1011,7 +1011,7 @@ export default function PreppyLuxuryWidget() {
         setUnitLine(attempt.line);
         setLineSource(attempt.source);
         const catalogHit = pricing[building]?.lines[attempt.line];
-        setBandPrice(catalogHit === undefined ? attempt.regular : null);
+        setBandPrice(attempt.source === "override" || catalogHit === undefined ? attempt.regular : null);
         return;
       }
     }
@@ -1028,7 +1028,7 @@ export default function PreppyLuxuryWidget() {
     !usesUnitQuote && unitLine && currentBuilding && currentBuilding.lines[unitLine] !== undefined
       ? currentBuilding.lines[unitLine]
       : null;
-  const regularPrice = usesUnitQuote ? bandPrice : catalogPrice ?? bandPrice;
+  const regularPrice = usesUnitQuote || lineSource === "override" ? bandPrice : catalogPrice ?? bandPrice;
   const introPrice = regularPrice != null ? firstServicePrice(regularPrice) : null;
   // The 20% first-service rate applies to the balcony and to interior glass.
   const glassIntro = introPricing && serviceType === "glass";

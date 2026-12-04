@@ -65,8 +65,8 @@ export function readSession(token: string | undefined | null, env: OpsAuthEnv, n
 }
 
 export function cookieHeader(token: string, secure: boolean, maxAge = Math.floor(SESSION_MS / 1000)): string {
-  const parts = [`${OPS_COOKIE}=${token}`, "HttpOnly", "Path=/", "SameSite=Strict", `Max-Age=${maxAge}`];
-  if (secure) parts.push("Secure");
+  const parts = [`${OPS_COOKIE}=${token}`, "HttpOnly", "Path=/", "SameSite=Strict", `Max-Age=${maxAge}`, "Secure"];
+  void secure;
   return parts.join("; ");
 }
 

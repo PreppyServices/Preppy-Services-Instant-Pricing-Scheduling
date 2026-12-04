@@ -691,8 +691,12 @@ export const pricing: Record<string, BuildingPricing> = {
       penthouse: false,
     },
     "Opera Tower": {
-      lines: { "01": 160, "02": 160, "03": 150, "04": 150, "05": 150, "06": 150, "07": 150, "08": 150, "09": 150, "10": 150, "11": 150, "12": 150, "14": 160, "15": 160 },
+      lines: { "01": 180, "02": 180, "03": 180, "04": 180, "05": 180, "06": 180, "07": 180, "08": 180, "09": 180, "10": 180, "11": 180, "12": 180, "14": 180, "15": 180 },
       penthouse: false,
+      // Unit 3307 stays at 150 regular. Every other line is 180.
+      unitOverrides: { "3307": 150 },
+      // Former 150 lines stay on the 50 interior tier. 180 would otherwise jump them to 100.
+      interiorOverrides: { "03": 50, "04": 50, "05": 50, "06": 50, "07": 50, "08": 50, "09": 50, "10": 50, "11": 50, "12": 50 },
     },
     "Paramount Bay": {
       lines: { "01": 220, "02": 340, "03": 270, "04": 210, "05": 210, "06": 270, "07": 270, "08": 210, "09": 180, "10": 270 },
