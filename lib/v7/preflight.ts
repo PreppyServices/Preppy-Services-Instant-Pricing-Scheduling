@@ -1,3 +1,4 @@
+import { GOOGLE_REVIEW_URL } from "./copy";
 import { suppressionBlocks } from "./suppression";
 
 export type PreflightViolation = {
@@ -92,6 +93,7 @@ function foreignPhone(text: string): boolean {
 
 function strayHyphen(text: string): boolean {
   const stripped = text
+    .split(GOOGLE_REVIEW_URL).join("")
     .replaceAll(PHONE_DISPLAY, "")
     .replaceAll(PHONE_DOTS, "")
     .replace(/https?:\/\/[^\s<>]+/gi, "")

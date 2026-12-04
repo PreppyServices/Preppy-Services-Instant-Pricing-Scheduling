@@ -1,3 +1,4 @@
+import { recordDraftFeedback } from "./draft-feedback";
 import { collectHealthReport, isUnhandledHumanReply } from "./health-report";
 import { clientIp, lockoutMessage, loginLockStatus, recordLoginFailure, recordLoginSuccess, storedLoginLockStatus, storedRecordLoginFailure, storedRecordLoginSuccess } from "./login-lockout";
 import { plainTextEmail } from "./plain-text";
@@ -159,12 +160,36 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
   if (!row || row.status !== "ready_for_joe") return json(409, { ok: false, reason: "not_pending" });
   if (action === "reject") {
     const updated = await deps.store.updateOutbox(id, { status: "canceled", approved_by: null, approved_at: null }, "ready_for_joe");
+    if (updated) {
+      await recordDraftFeedback(deps.store, {
+        outboxId: row.id,
+        kind: row.kind,
+        action: "rejected",
+        originalSubject: row.subject ?? "",
+        finalSubject: row.subject ?? "",
+        originalBody: row.body,
+        finalBody: row.body,
+      });
+    }
     return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
   }
   if (action === "hold") {
     const updated = await deps.store.updateOutbox(id, { status: "draft", approved_by: null, approved_at: null }, "ready_for_joe");
+    if (updated) {
+      await recordDraftFeedback(deps.store, {
+        outboxId: row.id,
+        kind: row.kind,
+        action: "returned",
+        originalSubject: row.subject ?? "",
+        finalSubject: row.subject ?? "",
+        originalBody: row.body,
+        finalBody: row.body,
+      });
+    }
     return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
   }
+  const originalSubject = row.subject ?? "";
+  const originalBody = row.body;
   const edited = readEdits(body);
   const nextSubject = edited.subject == null ? row.subject : edited.subject;
   const nextBody = edited.body == null ? row.body : edited.body;
@@ -220,6 +245,17 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
     "ready_for_joe"
   );
   if (!updated || updated.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
+  const subjectChangedNow = (updated.subject ?? "") !== originalSubject;
+  const bodyChangedNow = updated.body !== originalBody;
+  await recordDraftFeedback(deps.store, {
+    outboxId: updated.id,
+    kind: updated.kind,
+    action: subjectChangedNow || bodyChangedNow ? "edited" : "approved",
+    originalSubject,
+    finalSubject: updated.subject ?? "",
+    originalBody,
+    finalBody: updated.body,
+  });
   return json(200, { ok: true, status: updated.status, approvedBy: "joe" });
 }
 
