@@ -224,6 +224,11 @@ export default function FallbackQuoteForm({
           lang,
           source_path: window.location.pathname,
           utm,
+          gclid: utm.gclid ?? "",
+          fbclid: utm.fbclid ?? "",
+          utm_source: utm.utm_source ?? "",
+          utm_medium: utm.utm_medium ?? "",
+          utm_campaign: utm.utm_campaign ?? "",
         }),
         signal: AbortSignal.timeout(15000),
       });

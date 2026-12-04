@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/gmail-watch",
+      "schedule": "30 7 * * *"
+    },
+    {
+      "path": "/api/cron/followup-clock",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/attribution-sync",
+      "schedule": "30 9 * * *"
+    }
+  ]
+}
