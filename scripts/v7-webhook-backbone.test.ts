@@ -12,7 +12,8 @@ import { reviewRequestBody } from "../lib/v7/copy.ts";
 import { resetLoginLockout } from "../lib/v7/login-lockout.ts";
 import { flushRsi } from "../lib/v7/rsi-hook.ts";
 import { runFollowupClock } from "../lib/v7/followup-clock.ts";
-import { authorizeGmailPush, decodePubSubPush, handleGmailHook, processGmailNotification, verifyPubSubJwt } from "../lib/v7/gmail-hook.ts";
+import { authorizeGmailPush, canonicalMailbox, decodePubSubPush, handleGmailHook, processGmailNotification, verifyPubSubJwt } from "../lib/v7/gmail-hook.ts";
+import { gmailClientFromEnv, mailboxFromHeaders } from "../lib/v7/gmail-client.ts";
 import { fetchGoogleJwks, GOOGLE_JWKS_URL } from "../lib/v7/google-jwks.ts";
 import { isPreppySender, processInboundGmail } from "../lib/v7/gmail-reply-loop.ts";
 import { handleGmailWatch } from "../lib/v7/gmail-watch.ts";
@@ -320,7 +321,7 @@ const watchOk = await handleGmailWatch(
 );
 check(watchOk.status === 200, "gmail watch cron renews when the bearer matches");
 const cursors = gmailStore.facts.get("ops.gmail_history") as Record<string, { historyId?: string }>;
-check(!!cursors["info@preppyservices.com"]?.historyId && !!cursors["gaby@preppyservices.com"]?.historyId, "both mailboxes keep a history cursor");
+check(!!cursors["info@preppyservices.com"]?.historyId && !cursors["gaby@preppyservices.com"], "the watch stores one history cursor on the info mailbox");
 
 const login = await handleOpsLogin(
   new Request("https://quote.preppyservices.com/api/ops/login", {
@@ -652,6 +653,8 @@ check(signSession(ownerEnv.OPS_OWNER_SESSION_SECRET, nowMs).split(".").length ==
 check(!reviewRequestBody().includes("\u2014") && !reviewRequestBody().includes("--"), "review copy has no em dash or double hyphen");
 const checklist = readFileSync(join(root, "docs/V7-WEBHOOK-ENV-CHECKLIST.md"), "utf8");
 check(checklist.includes("OPS_OWNER_PASSWORD") && checklist.includes("ops.sending_enabled") && checklist.includes("events:ingest"), "the env checklist names the owner secret, kill switch, and Data Manager");
+check(!checklist.includes("GMAIL_REFRESH_TOKEN_GABY"), "the checklist does not ask for a gaby refresh token");
+check(checklist.includes("send-as alias") && checklist.includes("info@preprock.com"), "the checklist explains the single mailbox alias model");
 
 const routes = [
   "app/api/hooks/gmail/route.ts",
@@ -1019,6 +1022,237 @@ check(gated !== "duplicate" && gated !== "blocked" && gated.status === "prefligh
 await quoteStore.updateContact(gatedContact.id, { suppressed_at: nowIso, suppressed_reason: "stop,blacklist" });
 const mergedContact = await quoteStore.updateContact(gatedContact.id, { display_name: "Kept" });
 check(mergedContact?.suppressed_reason === "stop,blacklist" && mergedContact.suppressed_at === nowIso, "t-suppression-survives-merge suppression survives a contact update");
+
+check(canonicalMailbox("info@preprock.com") === "info@preppyservices.com", "the primary address routes to the single history cursor");
+check(canonicalMailbox("gaby@preppyservices.com") === "info@preppyservices.com", "gaby@ routes to the single history cursor");
+check(canonicalMailbox("info@preppyservices.com") === "info@preppyservices.com", "the info alias routes to the single history cursor");
+check(
+  mailboxFromHeaders([
+    { name: "To", value: "Info <info@preppyservices.com>" },
+    { name: "Cc", value: "Gaby <gaby@preppyservices.com>" },
+  ]) === "gaby@preppyservices.com",
+  "Cc gaby@ tags the message as gaby"
+);
+check(
+  mailboxFromHeaders([{ name: "Delivered-To", value: "gaby@preppyservices.com" }]) === "gaby@preppyservices.com",
+  "Delivered-To gaby@ tags the message as gaby"
+);
+
+const gmailAliasEnv = {
+  GMAIL_OAUTH_CLIENT_ID: "client-id",
+  GMAIL_OAUTH_CLIENT_SECRET: "client-secret",
+  GMAIL_REFRESH_TOKEN_INFO: "info-refresh-token",
+  GMAIL_REFRESH_TOKEN_GABY: "gaby-refresh-token",
+  GMAIL_PUBSUB_TOPIC: "projects/preppy/topics/preppy-gmail-events",
+};
+
+type GmailCall = { url: string; method: string; body: string };
+type ScriptedAlias = { sendAsEmail: string; isPrimary?: boolean; verificationStatus?: string };
+type ScriptedMessage = { to?: string; cc?: string; deliveredTo?: string; from?: string };
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function scriptGmailFetch(options: {
+  historyId?: string;
+  messages?: Record<string, ScriptedMessage>;
+  sendAs?: ScriptedAlias[];
+  sendStatus?: number;
+}) {
+  const calls: GmailCall[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = input instanceof URL ? input.href : String(input);
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : "";
+    calls.push({ url, method, body });
+    if (url.includes("oauth2.googleapis.com/token")) return jsonResponse({ access_token: "ya29.test-access" });
+    if (url.includes("/users/me/history")) {
+      const ids = Object.keys(options.messages ?? {});
+      return jsonResponse({
+        historyId: options.historyId ?? "90",
+        history: ids.map((id) => ({ messagesAdded: [{ message: { id } }] })),
+      });
+    }
+    if (url.includes("/users/me/messages/") && method !== "POST") {
+      const id = decodeURIComponent(url.split("/messages/")[1]?.split("?")[0] ?? "");
+      const message = options.messages?.[id] ?? {};
+      const headers = [
+        { name: "From", value: message.from ?? "Ada <ada@example.com>" },
+        { name: "To", value: message.to ?? "info@preppyservices.com" },
+        { name: "Subject", value: "Hello" },
+      ];
+      if (message.cc) headers.push({ name: "Cc", value: message.cc });
+      if (message.deliveredTo) headers.push({ name: "Delivered-To", value: message.deliveredTo });
+      return jsonResponse({
+        id,
+        threadId: `t-${id}`,
+        labelIds: ["INBOX"],
+        internalDate: String(nowMs),
+        payload: { headers, mimeType: "text/plain", body: { data: Buffer.from("hello").toString("base64url") } },
+      });
+    }
+    if (url.includes("/users/me/watch")) return jsonResponse({ historyId: "70", expiration: String(nowMs + 86_400_000) });
+    if (url.includes("/users/me/settings/sendAs")) return jsonResponse({ sendAs: options.sendAs ?? [] });
+    if (url.includes("/users/me/messages/send")) {
+      if ((options.sendStatus ?? 200) !== 200) return new Response("no", { status: options.sendStatus });
+      return jsonResponse({ id: "sent-alias-1" });
+    }
+    return new Response("unexpected", { status: 500 });
+  };
+  return { fetchImpl, calls };
+}
+
+function tokenUsesInfo(calls: GmailCall[]): boolean {
+  const tokens = calls.filter((call) => call.url.includes("oauth2.googleapis.com/token"));
+  return tokens.length > 0 && tokens.every((call) => call.body.includes("refresh_token=info-refresh-token") && !call.body.includes("gaby-refresh-token"));
+}
+
+function urlsUseMe(calls: GmailCall[]): boolean {
+  const gmailCalls = calls.filter((call) => call.url.includes("gmail.googleapis.com"));
+  return gmailCalls.length > 0 && gmailCalls.every((call) => call.url.includes("/users/me/") || call.url.endsWith("/users/me")) && gmailCalls.every((call) => !call.url.includes("@") && !call.url.includes("%40"));
+}
+
+const acceptedAliases: ScriptedAlias[] = [
+  { sendAsEmail: "info@preprock.com", isPrimary: true },
+  { sendAsEmail: "info@preppyservices.com", verificationStatus: "accepted" },
+  { sendAsEmail: "gaby@preppyservices.com", verificationStatus: "accepted" },
+];
+const taggedMessages: Record<string, ScriptedMessage> = {
+  "gaby-to": { to: "Gaby <gaby@preppyservices.com>", from: "Ada <ada@example.com>" },
+  "info-to": { to: "Info <info@preppyservices.com>", from: "Bea <bea@example.com>" },
+};
+const aliasScript = scriptGmailFetch({ historyId: "90", messages: taggedMessages, sendAs: acceptedAliases });
+const aliasClient = gmailClientFromEnv(gmailAliasEnv, aliasScript.fetchImpl);
+check(aliasClient.configured === true, "the info refresh token configures the client");
+const gabyOnly = gmailClientFromEnv({ ...gmailAliasEnv, GMAIL_REFRESH_TOKEN_INFO: "  " }, aliasScript.fetchImpl);
+check(gabyOnly.configured === false, "a gaby refresh token alone does not configure the client");
+
+const tagged = await aliasClient.listHistory("gaby@preppyservices.com", "41");
+check(tokenUsesInfo(aliasScript.calls), "only the INFO token is used for gaby@");
+check(urlsUseMe(aliasScript.calls), "history and message URLs use users/me");
+check(tagged.messages.find((message) => message.messageId === "gaby-to")?.mailbox === "gaby@preppyservices.com", "a To: gaby@ message is tagged gaby@");
+check(tagged.messages.find((message) => message.messageId === "info-to")?.mailbox === "info@preppyservices.com", "a To: info@ message is tagged info");
+
+const gabyRouted = await processInboundGmail(
+  createMemoryStore(),
+  tagged.messages.find((message) => message.messageId === "gaby-to") ?? inbound("gaby@preppyservices.com", "gaby-to", "Ada <ada@example.com>", "hello"),
+  nowIso
+);
+check(gabyRouted.action === "draft", "a gaby-tagged message still drafts in the reply loop");
+const infoRouted = await processInboundGmail(
+  createMemoryStore(),
+  tagged.messages.find((message) => message.messageId === "info-to") ?? inbound("info@preppyservices.com", "info-to", "Bea <bea@example.com>", "hello"),
+  nowIso
+);
+check(infoRouted.action === "draft", "an info-tagged message still drafts in the reply loop");
+
+const aliasSent = await aliasClient.send({
+  from: "gaby@preppyservices.com",
+  to: "ada@example.com",
+  subject: "Hello",
+  body: "Thanks",
+});
+const sendCall = aliasScript.calls.find((call) => call.url.includes("/messages/send"));
+const aliasRaw = sendCall ? Buffer.from((JSON.parse(sendCall.body) as { raw?: string }).raw ?? "", "base64url").toString("utf8") : "";
+check(aliasSent.id === "sent-alias-1" && aliasRaw.startsWith("From: gaby@preppyservices.com"), "send-as accepted lets the send through with the From header preserved");
+check(aliasScript.calls.filter((call) => call.url.includes("/settings/sendAs")).length === 1, "the send-as check is cached in memory");
+await aliasClient.send({ from: "gaby@preppyservices.com", to: "ada@example.com", subject: "Hello", body: "Thanks again" });
+check(aliasScript.calls.filter((call) => call.url.includes("/settings/sendAs")).length === 1, "a second send reuses the cached send-as list");
+check(tokenUsesInfo(aliasScript.calls) && urlsUseMe(aliasScript.calls), "send and watch paths keep the info token and users/me");
+
+async function expectUnverified(label: string, sendAs: ScriptedAlias[]) {
+  const script = scriptGmailFetch({ sendAs });
+  const client = gmailClientFromEnv(gmailAliasEnv, script.fetchImpl);
+  let message = "";
+  try {
+    await client.send({ from: "gaby@preppyservices.com", to: "ada@example.com", subject: "Hello", body: "Thanks" });
+  } catch (error) {
+    message = error instanceof Error ? error.message : "";
+  }
+  const sentAny = script.calls.some((call) => call.url.includes("/messages/send"));
+  check(message === "gmail_sendas_unverified" && !sentAny, label);
+}
+
+await expectUnverified("send-as missing throws gmail_sendas_unverified and makes no send call", [
+  { sendAsEmail: "info@preprock.com", isPrimary: true },
+]);
+await expectUnverified("send-as pending throws gmail_sendas_unverified and makes no send call", [
+  { sendAsEmail: "info@preprock.com", isPrimary: true },
+  { sendAsEmail: "gaby@preppyservices.com", verificationStatus: "pending" },
+]);
+
+const primaryScript = scriptGmailFetch({
+  sendAs: [{ sendAsEmail: "info@preprock.com", isPrimary: true }],
+});
+const primaryClient = gmailClientFromEnv(gmailAliasEnv, primaryScript.fetchImpl);
+const primarySent = await primaryClient.send({
+  from: "info@preprock.com",
+  to: "ada@example.com",
+  subject: "Hello",
+  body: "Thanks",
+});
+check(primarySent.id === "sent-alias-1", "the primary address sends without a verificationStatus");
+
+const cursorStore = createMemoryStore();
+cursorStore.facts.set("ops.gmail_history", {
+  "info@preppyservices.com": { historyId: "41", expiration: "old" },
+  "gaby@preppyservices.com": { historyId: "99", expiration: null },
+});
+const cursorScript = scriptGmailFetch({ historyId: "42", messages: {} });
+const cursorClient = gmailClientFromEnv(gmailAliasEnv, cursorScript.fetchImpl);
+await processGmailNotification(cursorStore, cursorClient, { emailAddress: "info@preprock.com", historyId: "50" }, nowIso);
+const historyUrl = cursorScript.calls.find((call) => call.url.includes("/history"))?.url ?? "";
+check(historyUrl.includes("startHistoryId=41") && !historyUrl.includes("startHistoryId=99"), "existing history-cursor state is still read");
+const storedCursor = cursorStore.facts.get("ops.gmail_history") as Record<string, { historyId?: string }>;
+check(storedCursor["info@preppyservices.com"]?.historyId === "42", "the advanced cursor stays on the canonical info key");
+
+const legacyStore = createMemoryStore();
+legacyStore.facts.set("ops.gmail_history", {
+  "info@preprock.com": { historyId: "33", expiration: null },
+});
+const legacyScript = scriptGmailFetch({ historyId: "34", messages: {} });
+await processGmailNotification(legacyStore, gmailClientFromEnv(gmailAliasEnv, legacyScript.fetchImpl), { emailAddress: "info@preprock.com", historyId: "40" }, nowIso);
+check(
+  (legacyScript.calls.find((call) => call.url.includes("/history"))?.url ?? "").includes("startHistoryId=33"),
+  "a cursor stored under the primary address is still read"
+);
+
+const watchStore = createMemoryStore();
+watchStore.facts.set("ops.gmail_history", {
+  "info@preppyservices.com": { historyId: "41", expiration: "old" },
+});
+const watchScript = scriptGmailFetch({
+  historyId: "72",
+  messages: {},
+  sendAs: acceptedAliases,
+});
+const watchClient = gmailClientFromEnv(gmailAliasEnv, watchScript.fetchImpl);
+const watchResponse = await handleGmailWatch(
+  new Request("https://quote.preppyservices.com/api/cron/gmail-watch", { headers: { Authorization: "Bearer cron" } }),
+  { cronSecret: "cron", store: watchStore, gmail: watchClient, nowMs }
+);
+const watchBody = (await watchResponse.json()) as {
+  ok?: boolean;
+  mailboxes?: Array<{ mailbox?: string; watched?: boolean; historyId?: string; expiration?: string; primary?: boolean; sendAs?: string }>;
+};
+const watched = (watchBody.mailboxes ?? []).filter((row) => row.watched);
+const gabyStatus = (watchBody.mailboxes ?? []).find((row) => row.mailbox === "gaby@preppyservices.com");
+const primaryStatus = (watchBody.mailboxes ?? []).find((row) => row.mailbox === "info@preprock.com");
+const infoStatus = (watchBody.mailboxes ?? []).find((row) => row.mailbox === "info@preppyservices.com");
+const watchCalls = watchScript.calls.filter((call) => call.method === "POST" && call.url.includes("/users/me/watch"));
+check(watchResponse.status === 200 && watchBody.ok === true && watched.length === 1 && watchCalls.length === 1, "the cron watches exactly one mailbox");
+check(infoStatus?.watched === true && infoStatus.historyId === "72", "the watched row is the info mailbox");
+check(primaryStatus?.watched === false && primaryStatus.primary === true, "the primary address is reported and not watched again");
+check(gabyStatus?.watched === false && gabyStatus.sendAs === "accepted", "the cron reports gaby send-as readiness without sending");
+const watchJson = JSON.stringify(watchBody);
+check(!watchJson.includes("info-refresh-token") && !watchJson.includes("gaby-refresh-token") && !watchJson.includes("ya29"), "the cron response has no secrets");
+check(!watchScript.calls.some((call) => call.url.includes("/messages/send")), "the send-as report does not send");
+check(
+  (watchScript.calls.find((call) => call.url.includes("/history"))?.url ?? "").includes("startHistoryId=41"),
+  "the cron keeps the existing info history cursor"
+);
+check(tokenUsesInfo(watchScript.calls) && urlsUseMe(watchScript.calls), "the cron uses the info token and users/me");
 
 if (failures.length) {
   console.error(failures.join("\n"));
