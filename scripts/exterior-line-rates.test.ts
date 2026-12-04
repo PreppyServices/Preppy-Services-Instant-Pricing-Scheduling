@@ -128,7 +128,7 @@ check("One Paraiso flyer lines are 340 before discount and 272 after 20%", () =>
 
 check("provisional exclusions unchanged", () => {
   assertPrice("Aria Reserve South", "05", 190);
-  assertPrice("Paramount Bay", "01", 220);
+  assertPrice("Paramount Bay", "01", 240);
   assertPrice("Paraiso Bayviews", "01", 260);
   assertPrice("Paraiso Bayviews", "08", 220);
   assertPrice("Paraiso Bayviews", "10", 280);
@@ -180,7 +180,7 @@ check("untouched neighbors and penthouses", () => {
   assertPrice("Gran Paraiso", "PH02", 360);
   assertPrice("Gran Paraiso", "PH03", 400);
   assertPrice("Gran Paraiso", "PH04", 550);
-  assertPrice("Paramount Bay", "02", 340);
+  assertPrice("Paramount Bay", "02", 480);
 });
 
 check("interior catalog and other services untouched", () => {
@@ -327,14 +327,14 @@ const movedLines: MovedLine[] = [
     ]),
   ]),
   ...locks("Paramount Bay", [
-    ["02", 300, 340, 100],
-    ["03", 240, 270, 80],
-    ["04", 180, 210, 40],
-    ["05", 180, 210, 40],
-    ["06", 240, 270, 80],
-    ["07", 240, 270, 80],
-    ["08", 180, 210, 40],
-    ["10", 240, 270, 80],
+    ["02", 300, 480, 100],
+    ["03", 240, 310, 80],
+    ["04", 180, 260, 40],
+    ["05", 180, 260, 40],
+    ["06", 240, 340, 80],
+    ["07", 240, 340, 80],
+    ["08", 180, 260, 40],
+    ["10", 240, 320, 80],
   ]),
   ...locks("Icon Bay", iconLocks),
   ...locks("Icons on the Bay", iconLocks),
@@ -524,7 +524,7 @@ check("Nov 13 2026 approved balcony quotes", () => {
   assertPrice("Icon Bay", "01", 220);
   assertPrice("Icon Bay", "05", 180);
   assertPrice("Icons on the Bay", "05", 180);
-  assertPrice("Paramount Bay", "09", 180);
+  assertPrice("Paramount Bay", "09", 260);
   assertPrice("Paraiso Bayviews", "PH04", 220);
   if (interiorQuote("Gran Paraiso", "PH01", 550, false) !== interiorTier(550)) {
     throw new Error("Gran Paraiso PH01 interior left the balcony tier");

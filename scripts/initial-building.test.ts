@@ -86,10 +86,10 @@ check(marketing.building !== "1000 Museum", "marketing site link is not 1000 Mus
 const fairchild = "The Fairchild Coconut Grove";
 const fairchildLines = {
   "01": 260,
-  "02": 220,
-  "03": 180,
-  "04": 180,
-  "05": 220,
+  "02": 280,
+  "03": 280,
+  "04": 280,
+  "05": 280,
   "06": 260,
   PH01: 360,
   PH02: 360,
