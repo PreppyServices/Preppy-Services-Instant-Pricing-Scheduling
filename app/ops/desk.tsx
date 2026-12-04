@@ -4,6 +4,19 @@ import { useEffect, useState } from "react";
 
 type Preflight = { status?: string; violations?: unknown[] };
 
+function flagWords(preflight: Preflight | null): string[] {
+  const violations = preflight?.violations;
+  if (!Array.isArray(violations)) return [];
+  const words: string[] = [];
+  for (const item of violations) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { code?: unknown; word?: unknown };
+    if (row.code !== "risky_word" || typeof row.word !== "string" || !row.word) continue;
+    if (!words.includes(row.word)) words.push(row.word);
+  }
+  return words;
+}
+
 type Card = {
   id: string;
   recipient: string;
@@ -50,6 +63,7 @@ export default function OpsDesk() {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
 
   async function load() {
     const response = await fetch("/api/ops/queue", { cache: "no-store" });
@@ -78,8 +92,18 @@ export default function OpsDesk() {
       headers: { "Content-Type": "application/json", "x-ops-csrf": queue.csrf },
       body: JSON.stringify(body),
     });
-    const data = (await response.json().catch(() => null)) as { reason?: string } | null;
-    if (!response.ok) setError(data?.reason ?? "That action did not finish.");
+    const data = (await response.json().catch(() => null)) as { reason?: string; message?: string } | null;
+    if (!response.ok) {
+      const message = data?.message || data?.reason || "That action did not finish.";
+      setError(message);
+      if (body.id && data?.message) setCardNotes((prev) => ({ ...prev, [body.id]: data.message as string }));
+    } else if (body.id) {
+      setCardNotes((prev) => {
+        const next = { ...prev };
+        delete next[body.id];
+        return next;
+      });
+    }
     await load();
     setBusy("");
   }
@@ -145,8 +169,14 @@ export default function OpsDesk() {
               {card.vendorStatus ?? "unmatched"}
             </p>
             <p className="mt-3 text-sm">
-              Preflight {card.preflight?.status ?? "unknown"} · {card.preflight?.violations?.length ?? 0} violations
+              Preflight {card.preflight?.status ?? "unknown"}
             </p>
+            {flagWords(card.preflight).map((word) => (
+              <p key={word} className="mt-2 rounded-full bg-[#f8e6e6] px-3 py-1 text-sm font-semibold">
+                Flag: {word}
+              </p>
+            ))}
+            {cardNotes[card.id] ? <p className="mt-2 text-sm font-medium text-[#8d2f2f]">{cardNotes[card.id]}</p> : null}
             <pre className="mt-3 whitespace-pre-wrap font-sans text-sm">{card.body}</pre>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button type="button" disabled={busy !== ""} onClick={() => void post("/api/ops/approve", { id: card.id, action: "approve" })} className="min-h-12 rounded-full bg-[#10233a] px-3 text-sm font-semibold text-white">
@@ -164,6 +194,9 @@ export default function OpsDesk() {
       </section>
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Approved ({approved.length})</h2>
+        {approved.map((card) => cardNotes[card.id] ? (
+          <p key={card.id} className="mt-2 text-sm font-medium text-[#8d2f2f]">{cardNotes[card.id]}</p>
+        ) : null)}
         <button type="button" disabled={busy !== "" || approved.length === 0} onClick={() => void sendApproved()} className="mt-3 min-h-12 w-full rounded-full bg-[#1f6b45] px-4 text-base font-semibold text-white disabled:opacity-50">
           Send approved
         </button>

@@ -1,7 +1,7 @@
 import { ATTRIBUTION_KEYS, sanitizeUtmValue, type UtmParams } from "../batchUtm";
 import { coiHoldBody, followupBody } from "./copy";
 import { hashesForSubmit, normalizeEmail, toE164 } from "./hashes";
-import { preflightPassed, runPreflight } from "./preflight";
+import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
 import { recordPreflight } from "./rsi-hook";
 import { createPostgrestStore, isRecord, type PostgrestEnv, type V7Store } from "./store";
 import type { ContactKind, JsonObject, SafeContact } from "./types";
@@ -153,7 +153,30 @@ async function stageHold(store: V7Store, contact: SafeContact | null, lead: Quot
     suppressedCodes: contact?.suppressed_codes,
     suppressedAt: contact?.suppressed_at,
   });
-  if (!preflightPassed(report)) return;
+  const suppressed = !!contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed");
+  if (!preflightPassed(report)) {
+    if (!suppressed) {
+      for (const code of hardBlockCodes(report)) recordPreflight(store, { source: "quote", reasonCode: code });
+      await store.insertOutbox(
+        {
+          channel: "gmail",
+          recipient: lead.contactKind === "email" ? normalizeEmail(lead.contact) : lead.contact,
+          sender: "info@preppyservices.com",
+          subject: "Building access",
+          body,
+          status: outboxStatusForPreflight("ready_for_joe", report),
+          preflight_report_json: report,
+          created_by: "v7-quote-pipeline",
+          kind: "coi_hold",
+          contact_id: contact?.id ?? null,
+          source_message_id: requestId,
+          dedupe_key: `quote-hold:${requestId}`,
+        },
+        nowIso
+      );
+    }
+    return;
+  }
   await store.insertOutbox(
     {
       channel: "gmail",

@@ -1,7 +1,8 @@
 import { followupBody } from "./copy";
 import { recordOpsEvent } from "./ops-events";
 import { cronAuthorized } from "./cron-auth";
-import { preflightPassed, runPreflight } from "./preflight";
+import { hardBlockCodes, outboxStatusForPreflight, preflightPassed, runPreflight } from "./preflight";
+import { recordPreflight } from "./rsi-hook";
 import { isRecord, type V7Store } from "./store";
 import type { FollowupSlot } from "./quote-pipeline";
 import type { MessageRow, OutboxStatus, SafeContact } from "./types";
@@ -50,6 +51,31 @@ export async function runFollowupClock(store: V7Store, nowMs: number): Promise<{
       suppressedAt: contact?.suppressed_at,
     });
     if (!preflightPassed(report)) {
+      const suppressed = !!contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed");
+      if (!suppressed) {
+        for (const code of hardBlockCodes(report)) recordPreflight(store, { source: "followup", reasonCode: code });
+        const recipient = contact?.email_normalized ?? message.from_handle ?? contact?.phone_e164;
+        if (recipient) {
+          await store.insertOutbox(
+            {
+              channel: "gmail",
+              recipient,
+              sender: "info@preppyservices.com",
+              subject: "Your Preppy Services quote",
+              body,
+              status: outboxStatusForPreflight("ready_for_joe", report),
+              preflight_report_json: report,
+              created_by: "v7-followup-clock",
+              kind: `followup_${clock.slot}`,
+              contact_id: contact?.id ?? null,
+              source_message_id: message.provider_message_id,
+              dedupe_key: `followup:${clock.quoteRequestId}:${clock.slot}`,
+              send_after: clock.due_at,
+            },
+            nowIso
+          );
+        }
+      }
       await store.updateMessage(message.id, {
         handled_at: nowIso,
         parser_json: { ...clock.raw, status: "canceled" },
