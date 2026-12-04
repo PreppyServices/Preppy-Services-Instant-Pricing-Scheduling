@@ -1,6 +1,6 @@
 import { GMAIL_CURSOR_KEY, readHistoryCursor, readHistoryState } from "./gmail-hook";
-import type { V7Store } from "./store";
-import { isRecord } from "./store";
+import { jobberConnectionLabel, jobberIsConnected, type JobberClientEnv } from "./jobber-client";
+import { isRecord, JOBBER_OAUTH_FACT, type V7Store } from "./store";
 import type { MessageRow } from "./types";
 
 export const HEALTH_RECIPIENT = "josephlanigan@gmail.com";
@@ -35,6 +35,7 @@ export function renderHealthReport(input: {
   approved: number;
   sent: number;
   unhandled: number;
+  jobberConnected?: boolean;
 }): string {
   const days = input.daysLeft == null ? "missing" : input.daysLeft.toFixed(1);
   const watch = watchNeedsAlert(input.daysLeft)
@@ -49,6 +50,7 @@ export function renderHealthReport(input: {
   lines.push(`Outbox approved: ${input.approved}`);
   lines.push(`Outbox sent: ${input.sent}`);
   lines.push(`Unhandled human replies: ${input.unhandled}`);
+  lines.push(jobberConnectionLabel(input.jobberConnected === true));
   return lines.join("\n");
 }
 
@@ -58,11 +60,12 @@ export function isUnhandledHumanReply(row: MessageRow): boolean {
   return true;
 }
 
-export async function collectHealthReport(store: V7Store, nowMs: number): Promise<{
+export async function collectHealthReport(store: V7Store, nowMs: number, env?: JobberClientEnv): Promise<{
   text: string;
   daysLeft: number | null;
   alert: boolean;
   unhandled: number;
+  jobberConnected: boolean;
 }> {
   const since = new Date(nowMs - DAY_MS).toISOString();
   const events = await store.listOpsEvents(since);
@@ -80,10 +83,12 @@ export async function collectHealthReport(store: V7Store, nowMs: number): Promis
   const approved = (await store.listOutboxByStatus("approved")).length;
   const sent = (await store.listOutboxByStatus("sent")).length;
   const unhandled = (await store.listMessages()).filter(isUnhandledHumanReply).length;
+  const jobberConnected = jobberIsConnected(env ?? {}, await store.getFact(JOBBER_OAUTH_FACT));
   return {
-    text: renderHealthReport({ lastOk, failures, daysLeft, approved, sent, unhandled }),
+    text: renderHealthReport({ lastOk, failures, daysLeft, approved, sent, unhandled, jobberConnected }),
     daysLeft,
     alert: watchNeedsAlert(daysLeft),
     unhandled,
+    jobberConnected,
   };
 }

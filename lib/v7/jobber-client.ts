@@ -1,111 +1,345 @@
-import type { JobberInvoice, JobberJob, JobberReader } from "./jobber-hook";
+import type { JobberFailure, JobberInvoice, JobberJob, JobberReader, JobberResult, JobberTokenStep } from "./jobber-hook";
+import { JOBBER_OAUTH_FACT, type JobberOAuthFact, type V7Store } from "./store";
+
+export const JOBBER_AUTHORIZE_URL = "https://api.getjobber.com/api/oauth/authorize";
+export const JOBBER_TOKEN_URL = "https://api.getjobber.com/api/oauth/token";
+export const JOBBER_GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
+export const JOBBER_REDIRECT_URI = "https://quote.preppyservices.com/api/ops/jobber/callback";
+const API_VERSION = "2025-04-16";
+const ACCESS_SKEW_MS = 60_000;
+const DEFAULT_EXPIRES_IN = 3600;
 
 export type JobberClientEnv = {
   JOBBER_ACCESS_TOKEN?: string;
   JOBBER_CLIENT_ID?: string;
   JOBBER_CLIENT_SECRET?: string;
   JOBBER_REFRESH_TOKEN?: string;
+  JOBBER_WEBHOOK_SECRET?: string;
   JOBBER_API_VERSION?: string;
   [key: string]: string | undefined;
 };
 
-export function jobberReaderFromEnv(env: JobberClientEnv, fetchImpl: typeof fetch): JobberReader {
-  const configured = !!(env.JOBBER_ACCESS_TOKEN?.trim() || (env.JOBBER_CLIENT_ID?.trim() && env.JOBBER_CLIENT_SECRET?.trim() && env.JOBBER_REFRESH_TOKEN?.trim()));
+/**
+ * JOBBER_CLIENT_ID is the Preppy Jobber Bridge app's client id.
+ * JOBBER_WEBHOOK_SECRET is that Bridge app's client secret. Jobber signs
+ * webhooks with it, so the Bridge code exchange and refresh use it too.
+ * JOBBER_CLIENT_SECRET is the Jobber developer app and may be a different
+ * app. It is only the fallback when the Bridge secret is unset.
+ */
+export function bridgeClientSecret(env: JobberClientEnv): string {
+  const bridge = env.JOBBER_WEBHOOK_SECRET?.trim() ?? "";
+  if (bridge) return bridge;
+  return env.JOBBER_CLIENT_SECRET?.trim() ?? "";
+}
+
+export function readJobberOAuthFact(value: unknown): JobberOAuthFact | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as { refresh_token?: unknown; access_token?: unknown; expires_at?: unknown };
+  if (typeof row.refresh_token !== "string" || !row.refresh_token.trim()) return null;
+  if (typeof row.access_token !== "string" || !row.access_token.trim()) return null;
+  if (typeof row.expires_at !== "string" || !row.expires_at.trim()) return null;
   return {
-    configured,
-    invoice: (id) => readInvoice(fetchImpl, env, id),
-    job: (id) => readJob(fetchImpl, env, id),
+    refresh_token: row.refresh_token.trim(),
+    access_token: row.access_token.trim(),
+    expires_at: row.expires_at.trim(),
   };
 }
 
-async function accessToken(fetchImpl: typeof fetch, env: JobberClientEnv): Promise<string | null> {
-  const existing = env.JOBBER_ACCESS_TOKEN?.trim() ?? "";
-  if (existing) return existing;
-  const clientId = env.JOBBER_CLIENT_ID?.trim() ?? "";
-  const clientSecret = env.JOBBER_CLIENT_SECRET?.trim() ?? "";
-  const refresh = env.JOBBER_REFRESH_TOKEN?.trim() ?? "";
-  if (!clientId || !clientSecret || !refresh) return null;
-  const response = await fetchImpl("https://api.getjobber.com/api/oauth/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, client_secret: clientSecret, refresh_token: refresh }),
-  });
-  if (!response.ok) return null;
-  const json = (await response.json()) as { access_token?: unknown };
-  return typeof json.access_token === "string" ? json.access_token : null;
+export function jobberIsConnected(env: JobberClientEnv, stored: unknown): boolean {
+  if (env.JOBBER_ACCESS_TOKEN?.trim()) return true;
+  if (readJobberOAuthFact(stored)) return true;
+  return !!(env.JOBBER_CLIENT_ID?.trim() && bridgeClientSecret(env) && env.JOBBER_REFRESH_TOKEN?.trim());
 }
 
-async function graphql(fetchImpl: typeof fetch, env: JobberClientEnv, query: string, variables: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  const token = await accessToken(fetchImpl, env);
-  if (!token) return null;
-  const response = await fetchImpl("https://api.getjobber.com/api/graphql", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "X-JOBBER-GRAPHQL-VERSION": env.JOBBER_API_VERSION?.trim() || "2025-04-16",
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-  if (!response.ok) return null;
-  const json = (await response.json()) as { data?: unknown; errors?: unknown[] };
-  if (!json.data || typeof json.data !== "object" || (Array.isArray(json.errors) && json.errors.length > 0)) return null;
-  return json.data as Record<string, unknown>;
+export function jobberConnectionLabel(connected: boolean): "Jobber connected" | "Jobber not connected" {
+  return connected ? "Jobber connected" : "Jobber not connected";
 }
 
-async function readInvoice(fetchImpl: typeof fetch, env: JobberClientEnv, id: string): Promise<JobberInvoice | null> {
-  const data = await graphql(fetchImpl, env, `query Invoice($id: EncodedId!) {
-    invoice(id: $id) {
-      id
-      invoiceStatus
-      amounts { total }
-      client { id emails { address } }
-      jobs { nodes { id jobStatus } }
+type TokenSuccess = { ok: true; token: string; step: JobberTokenStep };
+type GraphqlData = Record<string, unknown>;
+
+export function jobberReaderFromEnv(env: JobberClientEnv, fetchImpl: typeof fetch, store?: V7Store | null): JobberReader {
+  let readyPromise: Promise<boolean> | null = null;
+  let cached: { token: string; expiresAtMs: number; step: JobberTokenStep } | null = null;
+
+  async function ready(): Promise<boolean> {
+    if (!readyPromise) readyPromise = computeReady();
+    return readyPromise;
+  }
+
+  async function computeReady(): Promise<boolean> {
+    if (env.JOBBER_ACCESS_TOKEN?.trim()) return true;
+    if (store) {
+      const stored = readJobberOAuthFact(await store.getFact(JOBBER_OAUTH_FACT));
+      if (stored) return true;
     }
-  }`, { id });
-  const invoice = data?.invoice as {
+    return !!(env.JOBBER_CLIENT_ID?.trim() && bridgeClientSecret(env) && env.JOBBER_REFRESH_TOKEN?.trim());
+  }
+
+  async function persist(next: JobberOAuthFact): Promise<void> {
+    if (!store) return;
+    await store.upsertJobberOAuth(next);
+    readyPromise = Promise.resolve(true);
+  }
+
+  async function refresh(refreshToken: string, step: JobberTokenStep): Promise<TokenSuccess | JobberFailure> {
+    const clientId = env.JOBBER_CLIENT_ID?.trim() ?? "";
+    const clientSecret = bridgeClientSecret(env);
+    if (!clientId || !clientSecret || !refreshToken) {
+      return { ok: false, step: "missing_credentials", status: "missing" };
+    }
+    let response: Response;
+    try {
+      response = await fetchImpl(JOBBER_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+        }),
+      });
+    } catch {
+      return { ok: false, step, status: "missing" };
+    }
+    if (!response.ok) return { ok: false, step, status: response.status };
+    const parsed = await readTokenJson(response);
+    if (!parsed) return { ok: false, step, status: "missing" };
+    const expiresAtMs = Date.now() + parsed.expiresIn * 1000;
+    await persist({
+      refresh_token: parsed.refreshToken,
+      access_token: parsed.accessToken,
+      expires_at: new Date(expiresAtMs).toISOString(),
+    });
+    cached = { token: parsed.accessToken, expiresAtMs, step };
+    return { ok: true, token: parsed.accessToken, step };
+  }
+
+  async function accessToken(): Promise<TokenSuccess | JobberFailure> {
+    const existing = env.JOBBER_ACCESS_TOKEN?.trim() ?? "";
+    // An env access token wins. A stored Bridge refresh token wins over
+    // JOBBER_REFRESH_TOKEN, because Jobber rotates refresh tokens and the
+    // env var cannot be updated. Booking writers in lib/jobberBooking.ts and
+    // lib/jobberWriteClient.ts keep their own env refresh and are not moved here.
+    if (existing) return { ok: true, token: existing, step: "env_access_token" };
+    if (cached && cached.expiresAtMs - ACCESS_SKEW_MS > Date.now()) {
+      return { ok: true, token: cached.token, step: cached.step };
+    }
+    if (store) {
+      const stored = readJobberOAuthFact(await store.getFact(JOBBER_OAUTH_FACT));
+      if (stored) {
+        const expiresAtMs = Date.parse(stored.expires_at);
+        if (Number.isFinite(expiresAtMs) && expiresAtMs - ACCESS_SKEW_MS > Date.now()) {
+          cached = { token: stored.access_token, expiresAtMs, step: "stored_access_token" };
+          return { ok: true, token: stored.access_token, step: "stored_access_token" };
+        }
+        return refresh(stored.refresh_token, "stored_refresh_token");
+      }
+    }
+    const envRefresh = env.JOBBER_REFRESH_TOKEN?.trim() ?? "";
+    if (envRefresh) return refresh(envRefresh, "env_refresh_token");
+    return { ok: false, step: "missing_credentials", status: "missing" };
+  }
+
+  async function graphql(query: string, variables: Record<string, unknown>): Promise<JobberResult<GraphqlData>> {
+    const token = await accessToken();
+    if (token.ok === false) return token;
+    let response: Response;
+    try {
+      response = await fetchImpl(JOBBER_GRAPHQL_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token.token}`,
+          "Content-Type": "application/json",
+          "X-JOBBER-GRAPHQL-VERSION": env.JOBBER_API_VERSION?.trim() || API_VERSION,
+        },
+        body: JSON.stringify({ query, variables }),
+      });
+    } catch {
+      return { ok: false, step: "graphql", status: "missing" };
+    }
+    if (!response.ok) return { ok: false, step: "graphql", status: response.status };
+    let json: { data?: unknown; errors?: unknown };
+    try {
+      json = (await response.json()) as { data?: unknown; errors?: unknown };
+    } catch {
+      return { ok: false, step: "graphql", status: "graphql_errors" };
+    }
+    if (!json.data || typeof json.data !== "object" || (Array.isArray(json.errors) && json.errors.length > 0)) {
+      return { ok: false, step: "graphql", status: "graphql_errors" };
+    }
+    return { ok: true, value: json.data as GraphqlData };
+  }
+
+  return {
+    configured: !!(env.JOBBER_ACCESS_TOKEN?.trim() || (env.JOBBER_CLIENT_ID?.trim() && bridgeClientSecret(env) && env.JOBBER_REFRESH_TOKEN?.trim())),
+    ready,
+    invoice: async (id) => {
+      const data = await graphql(INVOICE_QUERY, { id });
+      if (data.ok === false) return data;
+      const invoice = invoiceFrom(data.value);
+      if (!invoice) return { ok: false, step: "graphql", status: "graphql_errors" };
+      return { ok: true, value: invoice };
+    },
+    job: async (id) => {
+      const data = await graphql(JOB_QUERY, { id });
+      if (data.ok === false) return data;
+      const job = jobFrom(data.value);
+      if (!job) return { ok: false, step: "graphql", status: "graphql_errors" };
+      return { ok: true, value: job };
+    },
+    paymentInvoiceId: async (id) => {
+      const data = await graphql(PAYMENT_QUERY, { id });
+      if (data.ok === false) return data;
+      const payment = data.value.paymentRecord as { invoice?: { id?: unknown } } | null | undefined;
+      const invoiceId = payment && typeof payment.invoice?.id === "string" ? payment.invoice.id : "";
+      if (!invoiceId) return { ok: false, step: "graphql", status: "graphql_errors" };
+      return { ok: true, value: invoiceId };
+    },
+  };
+}
+
+export async function exchangeJobberCode(
+  fetchImpl: typeof fetch,
+  env: JobberClientEnv,
+  code: string,
+  nowMs = Date.now()
+): Promise<{ ok: true; value: JobberOAuthFact } | { ok: false; status: number | "missing" }> {
+  const clientId = env.JOBBER_CLIENT_ID?.trim() ?? "";
+  const clientSecret = bridgeClientSecret(env);
+  if (!clientId || !clientSecret || !code.trim()) return { ok: false, status: "missing" };
+  let response: Response;
+  try {
+    response = await fetchImpl(JOBBER_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: JOBBER_REDIRECT_URI,
+      }),
+    });
+  } catch {
+    return { ok: false, status: "missing" };
+  }
+  if (!response.ok) return { ok: false, status: response.status };
+  const parsed = await readTokenJson(response);
+  if (!parsed) return { ok: false, status: "missing" };
+  return {
+    ok: true,
+    value: {
+      refresh_token: parsed.refreshToken,
+      access_token: parsed.accessToken,
+      expires_at: new Date(nowMs + parsed.expiresIn * 1000).toISOString(),
+    },
+  };
+}
+
+export function jobberAuthorizeUrl(clientId: string, state: string): string {
+  const url = new URL(JOBBER_AUTHORIZE_URL);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("redirect_uri", JOBBER_REDIRECT_URI);
+  url.searchParams.set("state", state);
+  return url.toString();
+}
+
+// Webhook itemId is an EncodedId. Pass it through unchanged.
+// client.emails is a list of { address, primary }, not a connection.
+// amounts.total is a number. invoiceStatus is an enum such as PAID.
+const INVOICE_QUERY = `query Invoice($id: EncodedId!) {
+  invoice(id: $id) {
+    id
+    invoiceStatus
+    amounts { total }
+    client { id emails { address primary } }
+    jobs { nodes { id jobStatus } }
+  }
+}`;
+
+const JOB_QUERY = `query Job($id: EncodedId!) {
+  job(id: $id) {
+    id
+    jobStatus
+    client { id emails { address primary } }
+    total
+  }
+}`;
+
+// PAYMENT_CREATE and PAYMENT_UPDATE itemId values are payment EncodedIds.
+const PAYMENT_QUERY = `query PaymentRecord($id: EncodedId!) {
+  paymentRecord(id: $id) {
+    id
+    invoice { id }
+  }
+}`;
+
+async function readTokenJson(response: Response): Promise<{ accessToken: string; refreshToken: string; expiresIn: number } | null> {
+  let json: { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+  try {
+    json = (await response.json()) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+  } catch {
+    return null;
+  }
+  if (typeof json.access_token !== "string" || !json.access_token) return null;
+  if (typeof json.refresh_token !== "string" || !json.refresh_token) return null;
+  const expiresIn = typeof json.expires_in === "number" && Number.isFinite(json.expires_in) ? json.expires_in : DEFAULT_EXPIRES_IN;
+  return { accessToken: json.access_token, refreshToken: json.refresh_token, expiresIn };
+}
+
+function invoiceFrom(data: GraphqlData): JobberInvoice | null {
+  const invoice = data.invoice as {
     id?: string;
     invoiceStatus?: string;
     amounts?: { total?: number | string | null };
-    client?: { id?: string; emails?: Array<{ address?: string | null }> };
+    client?: { id?: string; emails?: Array<{ address?: string | null; primary?: boolean | null }> };
     jobs?: { nodes?: Array<{ id?: string; jobStatus?: string }> };
-  } | undefined;
+  } | null;
   if (!invoice?.id) return null;
-  const total = typeof invoice.amounts?.total === "number" ? invoice.amounts.total : Number(invoice.amounts?.total);
   const job = invoice.jobs?.nodes?.find((node) => node.id);
   return {
     id: invoice.id,
     status: invoice.invoiceStatus ?? "",
-    total: Number.isFinite(total) ? total : null,
+    total: numericAmount(invoice.amounts?.total),
     clientId: invoice.client?.id ?? null,
-    clientEmail: invoice.client?.emails?.find((item) => item.address)?.address ?? null,
+    clientEmail: emailFrom(invoice.client?.emails),
     jobId: job?.id ?? null,
     jobStatus: job?.jobStatus ?? null,
   };
 }
 
-async function readJob(fetchImpl: typeof fetch, env: JobberClientEnv, id: string): Promise<JobberJob | null> {
-  const data = await graphql(fetchImpl, env, `query Job($id: EncodedId!) {
-    job(id: $id) {
-      id
-      jobStatus
-      client { id emails { address } }
-      total
-    }
-  }`, { id });
-  const job = data?.job as {
+function jobFrom(data: GraphqlData): JobberJob | null {
+  const job = data.job as {
     id?: string;
     jobStatus?: string;
     total?: number | string | null;
-    client?: { id?: string; emails?: Array<{ address?: string | null }> };
-  } | undefined;
+    client?: { id?: string; emails?: Array<{ address?: string | null; primary?: boolean | null }> };
+  } | null;
   if (!job?.id) return null;
-  const total = typeof job.total === "number" ? job.total : Number(job.total);
   return {
     id: job.id,
     status: job.jobStatus ?? "",
     clientId: job.client?.id ?? null,
-    clientEmail: job.client?.emails?.find((item) => item.address)?.address ?? null,
-    total: Number.isFinite(total) ? total : null,
+    clientEmail: emailFrom(job.client?.emails),
+    total: numericAmount(job.total),
   };
+}
+
+function numericAmount(value: number | string | null | undefined): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function emailFrom(emails: Array<{ address?: string | null; primary?: boolean | null }> | undefined): string | null {
+  if (!emails) return null;
+  const primary = emails.find((item) => item.primary === true && item.address);
+  const any = emails.find((item) => item.address);
+  return (primary ?? any)?.address ?? null;
 }

@@ -43,6 +43,7 @@ type Queue = {
   compliance: Compliance[];
   humanReplies?: HumanReply[];
   gmailWatch?: { daysLeft: number | null; alert: boolean };
+  jobberConnected?: boolean;
 };
 
 export default function OpsDesk() {
@@ -123,6 +124,13 @@ export default function OpsDesk() {
           </article>
         ))}
       </section>
+      {queue ? (
+        <p className={`mt-4 rounded-2xl px-4 py-3 text-sm font-medium ${queue.jobberConnected ? "bg-[#e5f2e8]" : "bg-[#f8e6e6]"}`}>
+          {queue.jobberConnected ? "Jobber connected" : "Jobber not connected"}
+          {" "}
+          <a href="/api/ops/jobber/connect" className="underline">Connect Jobber</a>
+        </p>
+      ) : null}
       <p className={`mt-4 rounded-2xl px-4 py-3 text-sm font-medium ${queue?.sendingEnabled ? "bg-[#e5f2e8]" : "bg-[#f8e6e6]"}`}>
         {queue?.sendingEnabled ? "Sending is on. Approved drafts still wait for Send approved." : "Sending is off. Approving a draft does not send it."}
       </p>

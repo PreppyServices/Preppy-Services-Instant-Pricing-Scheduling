@@ -260,10 +260,38 @@ assertCatalog("Two Tequesta Point", {
 
 check(Object.keys(pricing).length === 424, `building count changed to ${Object.keys(pricing).length}`);
 
+const OPERA_TOWER_INTERIOR: Record<string, number> = {
+  "03": 50,
+  "04": 50,
+  "05": 50,
+  "06": 50,
+  "07": 50,
+  "08": 50,
+  "09": 50,
+  "10": 50,
+  "11": 50,
+  "12": 50,
+};
+
+function interiorMapKey(value: Record<string, number> | undefined): string {
+  if (!value) return "";
+  return Object.keys(value)
+    .sort()
+    .map((key) => `${key}:${value[key]}`)
+    .join(",");
+}
+
 for (const [name, entry] of Object.entries(pricing)) {
   if (name === HYDE) continue;
   check(!entry.penthouseDefault, `${name} gained a penthouse default`);
   if (name === "Missoni Baia") continue;
+  if (name === "Opera Tower") {
+    check(
+      interiorMapKey(entry.interiorOverrides) === interiorMapKey(OPERA_TOWER_INTERIOR),
+      `Opera Tower interior map changed: ${JSON.stringify(entry.interiorOverrides)}`
+    );
+    continue;
+  }
   check(!entry.interiorOverrides, `${name} gained an interior override`);
 }
 
