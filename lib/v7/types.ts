@@ -312,6 +312,23 @@ export type JobberVisitRow = {
   email: string | null;
 };
 
+/** A booked visit the desk can remind Joe about. Ids and the visit time only. */
+export type BookingVisitInsert = {
+  dedupe_key: string;
+  jobber_visit_id: string | null;
+  jobber_job_id: string | null;
+  contact_id: string | null;
+  building_id: string | null;
+  visit_on: string;
+  slot_start: string | null;
+  access_cleared: boolean;
+};
+
+export type BookingVisitRow = BookingVisitInsert & {
+  id: string;
+  created_at: string;
+};
+
 export type ContactWrite = {
   id?: string;
   kind: ContactKind;

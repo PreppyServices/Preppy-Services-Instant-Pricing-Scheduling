@@ -58,6 +58,7 @@ export type JobberDeps = {
   log?: (line: string) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
   writeClient?: JobberBookingWriteClient;
+  confirm?: (booking: ParsedBooking) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
   attemptTimeoutMs?: number;
   syncBudgetMs?: number;
@@ -74,6 +75,8 @@ type ParsedBooking = {
   unit: string;
   priceShown: string;
   intro: boolean;
+  monthly: boolean;
+  interior: boolean;
   name: string;
   email: string;
   phone: string;
@@ -279,6 +282,8 @@ function parseBooking(data: unknown): ParsedBooking | null {
     unit: trimText(raw.unit, 40),
     priceShown: trimText(raw.priceShown, 40),
     intro: raw.intro === true,
+    monthly: raw.monthly === true,
+    interior: raw.interior === true,
     name,
     email,
     phone,
@@ -959,6 +964,13 @@ export async function handleJobberBooking(request: Request, deps: JobberDeps): P
     }
 
     await writeConfirmedBooking(deps, booking, log);
+    if (booking.status === "ok" && deps.confirm) {
+      try {
+        await deps.confirm(booking);
+      } catch {
+        log(JSON.stringify({ bookingRef: booking.bookingRef, confirm: "failed" }));
+      }
+    }
 
     if (!syncConfigured(deps.env)) {
       logSync(log, booking, "disabled", "disabled");

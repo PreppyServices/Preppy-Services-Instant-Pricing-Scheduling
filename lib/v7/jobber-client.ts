@@ -1,4 +1,4 @@
-import type { JobberFailure, JobberInvoice, JobberJob, JobberReader, JobberResult, JobberTokenStep } from "./jobber-hook";
+import type { JobberFailure, JobberInvoice, JobberJob, JobberQuote, JobberReader, JobberResult, JobberTokenStep } from "./jobber-hook";
 import { JOBBER_OAUTH_FACT, type JobberOAuthFact, type V7Store } from "./store";
 import type { JobberVisitRow } from "./types";
 
@@ -216,6 +216,41 @@ export function jobberReaderFromEnv(env: JobberClientEnv, fetchImpl: typeof fetc
       }
       return { ok: true, value: rows };
     },
+    quote: async (id) => {
+      const data = await graphql(QUOTE_QUERY, { id });
+      if (data.ok === false) return data;
+      const quote = quoteFrom(data.value);
+      if (!quote) return { ok: false, step: "graphql", status: "graphql_errors" };
+      return { ok: true, value: quote };
+    },
+    ensureVisit: async (input) => {
+      const jobId = input.jobId?.trim() ?? "";
+      if (!jobId) return null;
+      const current = await graphql(JOB_VISITS_QUERY, { id: jobId });
+      if (current.ok) {
+        const match = visitNodes(current.value).find((node) => sameInstant(node.startAt, input.start));
+        if (match?.id) return { visitId: match.id, jobId, created: false };
+      }
+      const created = await graphql(VISIT_CREATE, {
+        jobId,
+        input: {
+          startAt: input.start,
+          endAt: input.end,
+          title: "Visit",
+          instructions: input.instructions,
+        },
+      });
+      if (created.ok === false) return null;
+      const payload = created.value.visitCreate as { visit?: { id?: string }; userErrors?: unknown[] } | undefined;
+      if (!payload?.visit?.id || hasUserErrors(payload.userErrors)) return null;
+      return { visitId: payload.visit.id, jobId, created: true };
+    },
+    noteOnJob: async (jobId, message) => {
+      const noted = await graphql(JOB_NOTE, { jobId, input: { message } });
+      if (noted.ok === false) return false;
+      const payload = noted.value.jobCreateNote as { jobNote?: { id?: string }; userErrors?: unknown[] } | undefined;
+      return !!payload?.jobNote?.id && !hasUserErrors(payload.userErrors);
+    },
   };
 }
 
@@ -340,6 +375,39 @@ const VISITS_QUERY = `query Visits($after: String) {
   }
 }`;
 
+const QUOTE_QUERY = `query Quote($id: EncodedId!) {
+  quote(id: $id) {
+    id
+    quoteStatus
+    amounts { total }
+    client { id emails { address primary } }
+    jobs { nodes { id jobStatus } }
+  }
+}`;
+
+const JOB_VISITS_QUERY = `query JobVisits($id: EncodedId!) {
+  job(id: $id) {
+    id
+    visits(first: 20) {
+      nodes { id startAt }
+    }
+  }
+}`;
+
+const VISIT_CREATE = `mutation VisitCreate($jobId: EncodedId!, $input: VisitCreateInput!) {
+  visitCreate(jobId: $jobId, input: $input) {
+    visit { id }
+    userErrors { message path }
+  }
+}`;
+
+const JOB_NOTE = `mutation JobNote($jobId: EncodedId!, $input: JobCreateNoteInput!) {
+  jobCreateNote(jobId: $jobId, input: $input) {
+    jobNote { id }
+    userErrors { message path }
+  }
+}`;
+
 const PAYMENT_QUERY = `query PaymentRecord($id: EncodedId!) {
   paymentRecord(id: $id) {
     id
@@ -396,6 +464,43 @@ function invoiceFrom(data: GraphqlData): JobberInvoice | null {
     jobId: job?.id ?? null,
     jobStatus: job?.jobStatus ?? null,
   };
+}
+
+function quoteFrom(data: GraphqlData): JobberQuote | null {
+  const quote = data.quote as {
+    id?: string;
+    quoteStatus?: string;
+    amounts?: { total?: number | string | null };
+    client?: { id?: string; emails?: Array<{ address?: string | null; primary?: boolean | null }> };
+    jobs?: { nodes?: Array<{ id?: string; jobStatus?: string }> };
+  } | null;
+  if (!quote?.id) return null;
+  const job = quote.jobs?.nodes?.find((node) => node.id);
+  return {
+    id: quote.id,
+    status: quote.quoteStatus ?? "",
+    total: numericAmount(quote.amounts?.total),
+    clientId: quote.client?.id ?? null,
+    clientEmail: emailFrom(quote.client?.emails),
+    jobId: job?.id ?? null,
+  };
+}
+
+function visitNodes(data: GraphqlData): Array<{ id?: string; startAt?: string }> {
+  const job = data.job as { visits?: { nodes?: Array<{ id?: string; startAt?: string }> } } | null;
+  return job?.visits?.nodes ?? [];
+}
+
+function sameInstant(left: string | undefined, right: string): boolean {
+  if (!left) return false;
+  const a = Date.parse(left);
+  const b = Date.parse(right);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return Math.abs(a - b) < 60_000;
+}
+
+function hasUserErrors(errors: unknown): boolean {
+  return Array.isArray(errors) && errors.length > 0;
 }
 
 function jobFrom(data: GraphqlData): JobberJob | null {

@@ -29,7 +29,7 @@ import {
 } from "./safe-send";
 import { mapGuardCode, recordDraftEdit, recordLockout, recordPreflight } from "./rsi-hook";
 import { isRecord, scrubTree, type V7Store } from "./store";
-import type { ComplianceRow, MessageRow, OutboxRow, SafeContact } from "./types";
+import type { ComplianceRow, JsonObject, MessageRow, OutboxRow, SafeContact } from "./types";
 
 export type OpsDeps = {
   env: OpsAuthEnv;
@@ -53,6 +53,7 @@ export type QueueCard = {
   vendorStatus: string | null;
   preflight: PreflightReport | null;
   contact: SafeContact | null;
+  flags: string[];
 };
 
 export async function handleOpsLogin(
@@ -376,7 +377,17 @@ async function cardFor(store: V7Store, row: OutboxRow): Promise<QueueCard> {
     vendorStatus: building?.vendor_status ?? null,
     preflight,
     contact,
+    flags: readFlags(row.meta_json),
   };
+}
+
+function readFlags(meta: JsonObject | null | undefined): string[] {
+  if (!meta || !Array.isArray(meta.ops_flags)) return [];
+  const flags: string[] = [];
+  for (const item of meta.ops_flags) {
+    if (typeof item === "string" && item && !flags.includes(item)) flags.push(item);
+  }
+  return flags;
 }
 
 function humanCard(row: MessageRow) {

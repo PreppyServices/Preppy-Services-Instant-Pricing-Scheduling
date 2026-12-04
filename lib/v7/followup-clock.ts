@@ -1,3 +1,4 @@
+import { draftAccessReminders } from "./booking-confirmation";
 import { followupBody } from "./copy";
 import { recordOpsEvent } from "./ops-events";
 import { cronAuthorized } from "./cron-auth";
@@ -22,9 +23,15 @@ export async function handleFollowupClock(request: Request, deps: FollowupDeps):
   }
   const nowMs = deps.nowMs ?? Date.now();
   const result = await runFollowupClock(deps.store, nowMs);
+  let reminders = { drafted: 0 };
+  try {
+    reminders = await draftAccessReminders(deps.store, nowMs);
+  } catch {
+    reminders = { drafted: 0 };
+  }
   const alerts = await runSpeedToLead(deps.store, deps.gmail, nowMs);
   await recordOpsEvent(deps.store, { source: "followup-clock", kind: "cron", ok: true, detail: { status: 200 } });
-  return json(200, { ok: true, ...result, alertSent: alerts.sent, alertHeld: alerts.held });
+  return json(200, { ok: true, ...result, reminders: reminders.drafted, alertSent: alerts.sent, alertHeld: alerts.held });
 }
 
 export async function runFollowupClock(store: V7Store, nowMs: number): Promise<{ drafted: number; canceled: number }> {

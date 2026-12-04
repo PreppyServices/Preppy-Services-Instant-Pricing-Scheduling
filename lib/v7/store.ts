@@ -10,6 +10,8 @@ import {
   INTERNAL_NOTE_KEY,
   SAFE_CONTACT_COLUMNS,
   type AttributionExportRow,
+  type BookingVisitInsert,
+  type BookingVisitRow,
   type BuildingRow,
   type ComplianceRow,
   type ContactWrite,
@@ -126,6 +128,9 @@ export type V7Store = {
   listDraftFeedbackBetween(sinceIso: string, untilIso: string): Promise<DraftFeedbackStat[]>;
   listQuoteLeads(): Promise<QuoteLeadRow[]>;
   listJobberVisits(): Promise<JobberVisitRow[]>;
+  findBookingVisit(dedupeKey: string): Promise<BookingVisitRow | null>;
+  listBookingVisits(): Promise<BookingVisitRow[]>;
+  upsertBookingVisit(row: BookingVisitInsert): Promise<BookingVisitRow | null>;
   insertDraftOutcome(row: DraftOutcomeInsert): Promise<"inserted" | "duplicate">;
   listDraftOutcomes(): Promise<DraftOutcomeStat[]>;
 };
@@ -238,6 +243,7 @@ export function createMemoryStore(): V7Store & {
   feedback: DraftFeedbackRow[];
   quoteLeads: QuoteLeadRow[];
   visits: JobberVisitRow[];
+  bookingVisits: Map<string, BookingVisitRow>;
   outcomes: DraftOutcomeRow[];
 } {
   const contacts = new Map<string, MemoryContact>();
@@ -254,6 +260,7 @@ export function createMemoryStore(): V7Store & {
   const feedback: DraftFeedbackRow[] = [];
   const quoteLeads: QuoteLeadRow[] = [];
   const visits: JobberVisitRow[] = [];
+  const bookingVisits = new Map<string, BookingVisitRow>();
   const outcomes: DraftOutcomeRow[] = [];
   facts.set("ops.sending_enabled", false);
 
@@ -546,6 +553,23 @@ export function createMemoryStore(): V7Store & {
     async listJobberVisits() {
       return visits.map((row) => ({ ...row }));
     },
+    async findBookingVisit(dedupeKey) {
+      const row = bookingVisits.get(dedupeKey);
+      return row ? { ...row } : null;
+    },
+    async listBookingVisits() {
+      return [...bookingVisits.values()].map((row) => ({ ...row }));
+    },
+    async upsertBookingVisit(row) {
+      const current = bookingVisits.get(row.dedupe_key);
+      const saved: BookingVisitRow = {
+        ...row,
+        id: current?.id ?? `bv_${randomUUID()}`,
+        created_at: current?.created_at ?? new Date().toISOString(),
+      };
+      bookingVisits.set(saved.dedupe_key, saved);
+      return { ...saved };
+    },
     async insertDraftOutcome(row) {
       const existing = outcomes.find((item) => item.outbox_id === row.outbox_id && item.outcome === row.outcome);
       if (existing) return "duplicate";
@@ -576,6 +600,7 @@ export function createMemoryStore(): V7Store & {
     feedback,
     quoteLeads,
     visits,
+    bookingVisits,
     outcomes,
   });
 }
@@ -927,6 +952,41 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
     },
     async listJobberVisits() {
       return [];
+    },
+    async findBookingVisit(dedupeKey) {
+      try {
+        const result = await rest<BookingVisitRow[]>(
+          `/rest/v1/booking_visits?select=id,dedupe_key,jobber_visit_id,jobber_job_id,contact_id,building_id,visit_on,slot_start,access_cleared,created_at&dedupe_key=eq.${encodeURIComponent(dedupeKey)}`
+        );
+        if (!result.ok) return null;
+        return one(result.data);
+      } catch {
+        return null;
+      }
+    },
+    async listBookingVisits() {
+      try {
+        const result = await rest<BookingVisitRow[]>(
+          `/rest/v1/booking_visits?select=id,dedupe_key,jobber_visit_id,jobber_job_id,contact_id,building_id,visit_on,slot_start,access_cleared,created_at&order=visit_on.asc&limit=500`
+        );
+        if (!result.ok || !Array.isArray(result.data)) return [];
+        return result.data;
+      } catch {
+        return [];
+      }
+    },
+    async upsertBookingVisit(row) {
+      try {
+        const result = await rest<BookingVisitRow[]>(`/rest/v1/booking_visits?on_conflict=dedupe_key`, {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+          body: JSON.stringify(row),
+        });
+        if (!result.ok) return null;
+        return one(result.data);
+      } catch {
+        return null;
+      }
     },
     async insertDraftOutcome(row) {
       const result = await rest(`/rest/v1/preppy_draft_outcomes?on_conflict=outbox_id,outcome`, {

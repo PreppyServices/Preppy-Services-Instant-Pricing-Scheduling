@@ -28,6 +28,7 @@ type Card = {
   vendorStatus: string | null;
   building: { name: string; vendorStatus: string } | null;
   preflight: Preflight | null;
+  flags?: string[];
 };
 
 type Compliance = {
@@ -175,6 +176,11 @@ export default function OpsDesk() {
             {flagWords(card.preflight).map((word) => (
               <p key={word} className="mt-2 rounded-full bg-[#f8e6e6] px-3 py-1 text-sm font-semibold">
                 Flag: {word}
+              </p>
+            ))}
+            {(card.flags ?? []).map((flag) => (
+              <p key={flag} className="mt-2 rounded-full bg-[#f8e6e6] px-3 py-1 text-sm font-semibold">
+                {flag}
               </p>
             ))}
             {cardNotes[card.id] ? <p className="mt-2 text-sm font-medium text-[#8d2f2f]">{cardNotes[card.id]}</p> : null}
