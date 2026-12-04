@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-booking-question",
+  "synthetic": true,
+  "inbound": {
+    "subject": "Booking question",
+    "body": "Hello, this is Sample Resident. Can I book a weekly cleaning?"
+  },
+  "expected": {
+    "intent": "weekly",
+    "must_include": ["weekly service", "305-414-0305"],
+    "must_not_include": ["$"],
+    "preflight": "PASS"
+  }
+}

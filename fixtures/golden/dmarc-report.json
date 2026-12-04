@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-dmarc-report",
+  "synthetic": true,
+  "inbound": {
+    "subject": "Report domain: synthetic.example",
+    "body": "Sample Resident aggregate report. This mailbox is not a person."
+  },
+  "expected": {
+    "intent": "dmarc_report",
+    "must_include": [],
+    "must_not_include": ["Call or text"],
+    "preflight": "BLOCK"
+  }
+}

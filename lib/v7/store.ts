@@ -17,10 +17,16 @@ import {
   type DraftFeedbackInsert,
   type DraftFeedbackRow,
   type DraftFeedbackStat,
+  type DraftOutcomeInsert,
+  type DraftOutcomeKind,
+  type DraftOutcomeRow,
+  type DraftOutcomeStat,
+  type JobberVisitRow,
   type JsonObject,
   type MessageRow,
   type OutboxRow,
   type OutboxStatus,
+  type QuoteLeadRow,
   type RevenueRow,
   type SafeContact,
   type VendorStatus,
@@ -40,6 +46,7 @@ export type OutboxInsert = {
   source_message_id?: string | null;
   dedupe_key?: string | null;
   send_after?: string | null;
+  meta_json?: JsonObject | null;
 };
 
 export type MessageInsert = Omit<MessageRow, "id" | "created_at" | "outbox_id" | "handled_at"> & {
@@ -117,6 +124,10 @@ export type V7Store = {
   listOpsEvents(sinceIso?: string): Promise<OpsEventRow[]>;
   insertDraftFeedback(row: DraftFeedbackInsert): Promise<void>;
   listDraftFeedbackBetween(sinceIso: string, untilIso: string): Promise<DraftFeedbackStat[]>;
+  listQuoteLeads(): Promise<QuoteLeadRow[]>;
+  listJobberVisits(): Promise<JobberVisitRow[]>;
+  insertDraftOutcome(row: DraftOutcomeInsert): Promise<"inserted" | "duplicate">;
+  listDraftOutcomes(): Promise<DraftOutcomeStat[]>;
 };
 
 type MemoryContact = ContactWrite & {
@@ -225,6 +236,9 @@ export function createMemoryStore(): V7Store & {
   exceptions: ExceptionInsert[];
   events: OpsEventRow[];
   feedback: DraftFeedbackRow[];
+  quoteLeads: QuoteLeadRow[];
+  visits: JobberVisitRow[];
+  outcomes: DraftOutcomeRow[];
 } {
   const contacts = new Map<string, MemoryContact>();
   const buildings = new Map<string, BuildingRow>();
@@ -238,6 +252,9 @@ export function createMemoryStore(): V7Store & {
   const exceptions: ExceptionInsert[] = [];
   const events: OpsEventRow[] = [];
   const feedback: DraftFeedbackRow[] = [];
+  const quoteLeads: QuoteLeadRow[] = [];
+  const visits: JobberVisitRow[] = [];
+  const outcomes: DraftOutcomeRow[] = [];
   facts.set("ops.sending_enabled", false);
 
   function safeById(id: string): SafeContact | null {
@@ -403,6 +420,7 @@ export function createMemoryStore(): V7Store & {
         sent_at: null,
         provider_message_id: null,
         last_error: null,
+        meta_json: row.meta_json ?? null,
       };
       outbox.set(saved.id, saved);
       return saved;
@@ -522,9 +540,44 @@ export function createMemoryStore(): V7Store & {
         .map(feedbackStat)
         .filter((row): row is DraftFeedbackStat => !!row);
     },
+    async listQuoteLeads() {
+      return quoteLeads.map((row) => ({ ...row }));
+    },
+    async listJobberVisits() {
+      return visits.map((row) => ({ ...row }));
+    },
+    async insertDraftOutcome(row) {
+      const existing = outcomes.find((item) => item.outbox_id === row.outbox_id && item.outcome === row.outcome);
+      if (existing) return "duplicate";
+      outcomes.push({
+        ...row,
+        id: `oc_${randomUUID()}`,
+        created_at: new Date().toISOString(),
+      });
+      return "inserted";
+    },
+    async listDraftOutcomes() {
+      return outcomes.map(outcomeStat).filter((row): row is DraftOutcomeStat => !!row);
+    },
   };
 
-  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions, events, feedback });
+  return Object.assign(store, {
+    contacts,
+    buildings,
+    messages,
+    outbox,
+    compliance,
+    revenue,
+    facts,
+    quotes,
+    attribution,
+    exceptions,
+    events,
+    feedback,
+    quoteLeads,
+    visits,
+    outcomes,
+  });
 }
 
 type StorageConfig = { origin: string; key: string };
@@ -838,6 +891,11 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
           diff: row.diff,
           chars_added: row.chars_added,
           chars_removed: row.chars_removed,
+          intent: row.intent,
+          template_id: row.template_id,
+          template_version: row.template_version,
+          reject_reason: row.reject_reason,
+          edit_type: row.edit_type,
         }),
       });
       if (!result.ok) {
@@ -860,10 +918,62 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
       }
       return result.data.map(feedbackStat).filter((row): row is DraftFeedbackStat => !!row);
     },
+    async listQuoteLeads() {
+      const result = await rest<QuoteLeadRow[]>(
+        `/rest/v1/${quoteTable}?select=id,created_at,contact_normalized,contact_value,contact_kind,lead_id&order=created_at.asc&limit=500`
+      );
+      if (!result.ok || !Array.isArray(result.data)) return [];
+      return result.data.filter((row) => typeof row.created_at === "string" && typeof row.id === "string");
+    },
+    async listJobberVisits() {
+      return [];
+    },
+    async insertDraftOutcome(row) {
+      const result = await rest(`/rest/v1/preppy_draft_outcomes?on_conflict=outbox_id,outcome`, {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify({
+          outbox_id: row.outbox_id,
+          outcome: row.outcome,
+          amount_cents: row.amount_cents,
+          occurred_at: row.occurred_at,
+          source: row.source,
+        }),
+      });
+      if (result.status === 409) return "duplicate";
+      if (!result.ok) {
+        const error = new Error("draft_outcome_write_failed");
+        (error as { status?: number }).status = result.status;
+        throw error;
+      }
+      return "inserted";
+    },
+    async listDraftOutcomes() {
+      const result = await rest<DraftOutcomeStat[]>(
+        `/rest/v1/preppy_draft_outcomes?select=outbox_id,outcome,occurred_at&order=occurred_at.asc&limit=1000`
+      );
+      if (!result.ok || !Array.isArray(result.data)) return [];
+      return result.data.map(outcomeStat).filter((row): row is DraftOutcomeStat => !!row);
+    },
   };
 }
 
 const FEEDBACK_ACTIONS: readonly DraftFeedbackAction[] = ["approved", "edited", "rejected", "returned"];
+const OUTCOME_KINDS: readonly DraftOutcomeKind[] = ["replied", "quote_started", "booked", "revenue"];
+
+function outcomeStat(row: {
+  outbox_id?: string | null;
+  outcome?: string | null;
+  occurred_at?: string | null;
+}): DraftOutcomeStat | null {
+  if (!row.outbox_id || !row.outcome || !row.occurred_at) return null;
+  if (!OUTCOME_KINDS.includes(row.outcome as DraftOutcomeKind)) return null;
+  return {
+    outbox_id: row.outbox_id,
+    outcome: row.outcome as DraftOutcomeKind,
+    occurred_at: row.occurred_at,
+  };
+}
 
 function feedbackStat(row: {
   kind?: string | null;
