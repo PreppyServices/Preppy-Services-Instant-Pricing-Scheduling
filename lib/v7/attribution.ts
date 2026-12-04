@@ -4,6 +4,14 @@ import { csrfMatches, originAllowed, sessionFromRequest, type OpsAuthEnv } from 
 import { ATTRIBUTION_EXPORT_COLUMNS, type AttributionExportRow } from "./types";
 import type { V7Store } from "./store";
 
+const META_VERSION_DEFAULT = "v24.0";
+const META_VERSION_RE = /^v\d+\.\d+$/;
+
+export function metaApiVersion(env: Pick<AttributionEnv, "META_API_VERSION"> | undefined): string {
+  const raw = (env?.META_API_VERSION || META_VERSION_DEFAULT).trim();
+  return META_VERSION_RE.test(raw) ? raw : META_VERSION_DEFAULT;
+}
+
 const RAW_PII_KEYS = [
   "email",
   "phone",
@@ -25,6 +33,7 @@ export type AttributionEnv = {
   GOOGLE_ADS_LOGIN_CUSTOMER_ID?: string;
   META_DATASET_ID?: string;
   META_CAPI_ACCESS_TOKEN?: string;
+  META_API_VERSION?: string;
   [key: string]: string | undefined;
 };
 
@@ -131,7 +140,7 @@ export async function syncAttribution(deps: AttributionDeps): Promise<{
   if (meta === "sent") {
     const data = buildMetaEvents(rows);
     if (payloadHasRawPii(data)) throw new Error("raw_pii_blocked");
-    const response = await deps.fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(dataset)}/events`, {
+    const response = await deps.fetch(`https://graph.facebook.com/${metaApiVersion(deps.env)}/${encodeURIComponent(dataset)}/events`, {
       method: "POST",
       headers: { Authorization: `Bearer ${metaToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ data }),

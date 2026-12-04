@@ -1,0 +1,133 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-12-04",
+  "line_cap": 120,
+  "dictionaries": [
+    {
+      "agent": "cheeky",
+      "app": "brand-content",
+      "path": "preppy-ops/dictionaries/cheeky/brand-content.md",
+      "lines": 21,
+      "entries": 6
+    },
+    {
+      "agent": "cheeky",
+      "app": "runway",
+      "path": "preppy-ops/dictionaries/cheeky/runway.md",
+      "lines": 22,
+      "entries": 6
+    },
+    {
+      "agent": "clara",
+      "app": "crm-identity",
+      "path": "preppy-ops/dictionaries/clara/crm-identity.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "clara",
+      "app": "suppression-rules",
+      "path": "preppy-ops/dictionaries/clara/suppression-rules.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "gaby",
+      "app": "approvals",
+      "path": "preppy-ops/dictionaries/gaby/approvals.md",
+      "lines": 24,
+      "entries": 7
+    },
+    {
+      "agent": "gaby",
+      "app": "gmail",
+      "path": "preppy-ops/dictionaries/gaby/gmail.md",
+      "lines": 21,
+      "entries": 6
+    },
+    {
+      "agent": "geoffrey",
+      "app": "buildings",
+      "path": "preppy-ops/dictionaries/geoffrey/buildings.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "geoffrey",
+      "app": "coi-amtrust",
+      "path": "preppy-ops/dictionaries/geoffrey/coi-amtrust.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "geoffrey",
+      "app": "coi-next",
+      "path": "preppy-ops/dictionaries/geoffrey/coi-next.md",
+      "lines": 22,
+      "entries": 6
+    },
+    {
+      "agent": "grant",
+      "app": "resident-sales",
+      "path": "preppy-ops/dictionaries/grant/resident-sales.md",
+      "lines": 18,
+      "entries": 5
+    },
+    {
+      "agent": "grant",
+      "app": "storefront-sales",
+      "path": "preppy-ops/dictionaries/grant/storefront-sales.md",
+      "lines": 18,
+      "entries": 5
+    },
+    {
+      "agent": "penny",
+      "app": "attribution",
+      "path": "preppy-ops/dictionaries/penny/attribution.md",
+      "lines": 18,
+      "entries": 5
+    },
+    {
+      "agent": "penny",
+      "app": "google-ads",
+      "path": "preppy-ops/dictionaries/penny/google-ads.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "penny",
+      "app": "meta-ads",
+      "path": "preppy-ops/dictionaries/penny/meta-ads.md",
+      "lines": 22,
+      "entries": 6
+    },
+    {
+      "agent": "reed",
+      "app": "gmail-push",
+      "path": "preppy-ops/dictionaries/reed/gmail-push.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "reed",
+      "app": "jobber-api",
+      "path": "preppy-ops/dictionaries/reed/jobber-api.md",
+      "lines": 17,
+      "entries": 4
+    },
+    {
+      "agent": "reed",
+      "app": "supabase",
+      "path": "preppy-ops/dictionaries/reed/supabase.md",
+      "lines": 16,
+      "entries": 4
+    },
+    {
+      "agent": "reed",
+      "app": "webhook-contracts",
+      "path": "preppy-ops/dictionaries/reed/webhook-contracts.md",
+      "lines": 19,
+      "entries": 5
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { clientIp, lockoutMessage, loginLockStatus, recordLoginFailure, recordLoginSuccess } from "./login-lockout";
 import {
   authConfigured,
   clearCookieHeader,
@@ -13,6 +14,7 @@ import {
   type OwnerSession,
 } from "./ops-auth";
 import { preflightPassed, runPreflight, type PreflightReport } from "./preflight";
+import { mapGuardCode, recordDraftEdit, recordLockout, recordPreflight } from "./rsi-hook";
 import { scrubTree, type V7Store } from "./store";
 import type { ComplianceRow, OutboxRow, SafeContact } from "./types";
 
@@ -40,7 +42,18 @@ export type QueueCard = {
   contact: SafeContact | null;
 };
 
-export async function handleOpsLogin(request: Request, env: OpsAuthEnv, nowMs = Date.now()): Promise<Response> {
+export async function handleOpsLogin(
+  request: Request,
+  env: OpsAuthEnv,
+  nowMs = Date.now(),
+  store?: V7Store | null
+): Promise<Response> {
+  const ip = clientIp(request);
+  const locked = loginLockStatus(ip, nowMs);
+  if (locked.locked) {
+    recordLockout(store);
+    return lockoutResponse(locked.retryAfter);
+  }
   if (!authConfigured(env) || !originAllowed(request)) return json(401, { ok: false, reason: "unauthorized" });
   let body: unknown = null;
   try {
@@ -50,8 +63,14 @@ export async function handleOpsLogin(request: Request, env: OpsAuthEnv, nowMs = 
   }
   const password = body && typeof body === "object" && !Array.isArray(body) ? (body as { password?: unknown }).password : null;
   if (typeof password !== "string" || !passwordMatches(password, env.OPS_OWNER_PASSWORD)) {
+    const next = recordLoginFailure(ip, nowMs);
+    if (next.locked) {
+      recordLockout(store);
+      return lockoutResponse(next.retryAfter);
+    }
     return json(401, { ok: false, reason: "unauthorized" });
   }
+  recordLoginSuccess(ip);
   const token = signSession(env.OPS_OWNER_SESSION_SECRET?.trim() ?? "", nowMs);
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
@@ -101,11 +120,14 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
   } catch {
     body = null;
   }
-  if (forgedApprover(body)) return json(400, { ok: false, reason: "forged_approver" });
+  if (forgedApprover(body)) {
+    recordPreflight(deps.store, { source: "ops_approve", reasonCode: "forged_approver" });
+    return json(400, { ok: false, reason: "forged_approver" });
+  }
   const id = readId(body);
   const action = readAction(body);
   if (!id || !action) return json(400, { ok: false, reason: "body" });
-  const row = await deps.store.getOutbox(id);
+  let row = await deps.store.getOutbox(id);
   if (!row || row.status !== "ready_for_joe") return json(409, { ok: false, reason: "not_pending" });
   if (action === "reject") {
     const updated = await deps.store.updateOutbox(id, { status: "canceled", approved_by: null, approved_at: null }, "ready_for_joe");
@@ -115,6 +137,29 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
     const updated = await deps.store.updateOutbox(id, { status: "draft", approved_by: null, approved_at: null }, "ready_for_joe");
     return json(updated ? 200 : 409, { ok: !!updated, status: updated?.status ?? row.status });
   }
+  const edited = readEdits(body);
+  const nextSubject = edited.subject == null ? row.subject : edited.subject;
+  const nextBody = edited.body == null ? row.body : edited.body;
+  const subjectChanged = edited.subject != null && edited.subject !== (row.subject ?? "");
+  const bodyChanged = edited.body != null && edited.body !== row.body;
+  if (subjectChanged || bodyChanged) {
+    recordDraftEdit(deps.store, {
+      outboxId: row.id,
+      template: row.kind,
+      before: `${row.subject ?? ""}\n${row.body}`,
+      after: `${nextSubject ?? ""}\n${nextBody}`,
+    });
+    const savedEdit = await deps.store.updateOutbox(
+      id,
+      {
+        ...(bodyChanged ? { body: nextBody } : {}),
+        ...(subjectChanged ? { subject: nextSubject } : {}),
+      },
+      "ready_for_joe"
+    );
+    if (!savedEdit) return json(409, { ok: false, reason: "not_pending" });
+    row = savedEdit;
+  }
   const contact = row.contact_id ? await deps.store.getSafeContact(row.contact_id) : null;
   const report = runPreflight({
     body: row.body,
@@ -123,7 +168,12 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
     suppressedCodes: contact?.suppressed_codes,
     suppressedAt: contact?.suppressed_at,
   });
-  if (!preflightPassed(report)) return json(422, { ok: false, reason: "preflight", preflight: report });
+  if (!preflightPassed(report)) {
+    for (const violation of report.violations) {
+      recordPreflight(deps.store, { source: "ops_approve", reasonCode: mapGuardCode(violation.code), outboxId: id });
+    }
+    return json(422, { ok: false, reason: "preflight", preflight: report });
+  }
   const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
   const updated = await deps.store.updateOutbox(
     id,
@@ -148,15 +198,21 @@ export async function handleOpsSend(request: Request, deps: OpsDeps): Promise<Re
   } catch {
     body = null;
   }
-  if (forgedApprover(body)) return json(400, { ok: false, reason: "forged_approver" });
-  const id = readId(body);
+  if (forgedApprover(body)) {
+    recordPreflight(deps.store, { source: "ops_send", reasonCode: "forged_approver" });
+    return json(400, { ok: false, reason: "forged_approver" });
+  }
+  const id = readSingleOutboxId(body);
   if (!id) return json(400, { ok: false, reason: "body" });
   const row = await deps.store.getOutbox(id);
   if (!row) return json(404, { ok: false, reason: "missing" });
   if (row.status === "sent") return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
   if (row.status !== "approved" || row.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
   if (!row.recipient.includes("@")) return json(409, { ok: false, reason: "gmail_recipient" });
-  if (!(await deps.store.sendingEnabled())) return json(409, { ok: false, reason: "sending_disabled" });
+  if (!(await deps.store.sendingEnabled())) {
+    recordPreflight(deps.store, { source: "ops_send", reasonCode: "sending_disabled", outboxId: id });
+    return json(409, { ok: false, reason: "sending_disabled" });
+  }
   if (row.provider_message_id) return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
   const claim = `claim:${id}`;
   const claimed = await deps.store.updateOutbox(id, { provider_message_id: claim }, "approved");
@@ -242,9 +298,38 @@ function isReport(value: unknown): value is PreflightReport {
 }
 
 function readId(body: unknown): string | null {
+  return readSingleOutboxId(body);
+}
+
+function readSingleOutboxId(body: unknown): string | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const id = (body as { id?: unknown }).id;
-  return typeof id === "string" && id.trim() ? id.trim() : null;
+  const record = body as { id?: unknown; outbox_id?: unknown; ids?: unknown };
+  if (Array.isArray(record.id) || Array.isArray(record.outbox_id) || Array.isArray(record.ids)) return null;
+  const id = typeof record.id === "string" ? record.id.trim() : "";
+  const outboxId = typeof record.outbox_id === "string" ? record.outbox_id.trim() : "";
+  if (id && outboxId && id !== outboxId) return null;
+  return outboxId || id || null;
+}
+
+function readEdits(body: unknown): { body: string | null; subject: string | null } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { body: null, subject: null };
+  const record = body as { edited_body?: unknown; edited_subject?: unknown };
+  return {
+    body: typeof record.edited_body === "string" ? record.edited_body : null,
+    subject: typeof record.edited_subject === "string" ? record.edited_subject : null,
+  };
+}
+
+function lockoutResponse(retryAfter: number): Response {
+  const seconds = Math.max(1, retryAfter);
+  return new Response(JSON.stringify({ ok: false, reason: "login_lockout", message: lockoutMessage() }), {
+    status: 429,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Retry-After": String(seconds),
+    },
+  });
 }
 
 function readAction(body: unknown): "approve" | "reject" | "hold" | null {
