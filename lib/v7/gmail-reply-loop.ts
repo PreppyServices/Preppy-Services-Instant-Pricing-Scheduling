@@ -1,4 +1,14 @@
-import { PREPPY_SENDERS, coiHoldBody, replyDraftBody } from "./copy";
+import { PREPPY_SENDERS, coiFactsBody, coiHoldBody, coiHoldBodyEs, draftFromAlias, replyDraftBody, replyDraftBodyEs } from "./copy";
+import { cancelSalesFollowups } from "./followup-clock";
+import {
+  currentPricingSource,
+  detectInboundLang,
+  insuranceFactLines,
+  isAngryOrDispute,
+  isAutoReply,
+  isSpamOrPitch,
+  withoutHistoricalPrices,
+} from "./inbound-guard";
 import { preflightPassed, runPreflight } from "./preflight";
 import { mapGuardCode, recordPreflight } from "./rsi-hook";
 import { mergeSuppressionReason } from "./suppression";
@@ -18,6 +28,7 @@ export type InboundGmail = {
   subject: string;
   body: string;
   receivedAt: string;
+  headers?: Record<string, string>;
 };
 
 export type ReplyLoopResult =
@@ -26,7 +37,10 @@ export type ReplyLoopResult =
   | { action: "opt_out"; contactId: string | null }
   | { action: "coi_intake"; contactId: string | null; complianceSubject: string }
   | { action: "draft"; outboxId: string; status: string; intent: ParsedIntent | "coi_hold" }
-  | { action: "blocked"; intent: ParsedIntent | "coi_hold" };
+  | { action: "blocked"; intent: ParsedIntent | "coi_hold" }
+  | { action: "skipped_auto" }
+  | { action: "skipped_spam" }
+  | { action: "needs_joe" };
 
 const COI_PATTERN = /\b(sample\s+coi|coi\s+requirements?|certificate\s+holder|vendor\s+packet|certificate\s+of\s+insurance)\b/i;
 
@@ -121,17 +135,47 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     return { action: "duplicate" };
   }
 
+  if (isAutoReply({ subject: message.subject, headers: message.headers })) {
+    await markLatestMessage(store, message.messageId, {
+      is_real_human: false,
+      handled_at: nowIso,
+      parser_json: { labels: message.labelIds, skipped: "auto_reply" },
+    });
+    return { action: "skipped_auto" };
+  }
+  if (isSpamOrPitch(message.subject, message.body)) {
+    await markLatestMessage(store, message.messageId, {
+      is_real_human: false,
+      handled_at: nowIso,
+      parser_json: { labels: message.labelIds, skipped: "spam" },
+    });
+    return { action: "skipped_spam" };
+  }
+
   const contact = await store.findContactByEmail(from);
   const optOut = detectOptOut(message.body);
   if (optOut.optOut) {
     const contactId = await suppressContact(store, contact, from, optOut.code, nowIso);
+    await cancelSalesFollowups(store, contactId, from, nowIso);
     await markLatestMessage(store, message.messageId, {
       contact_id: contactId,
       parsed_intent: "opt_out",
       is_real_human: true,
       handled_at: nowIso,
+      parser_json: { labels: message.labelIds, needs_joe: true, subject: message.subject },
     });
     return { action: "opt_out", contactId };
+  }
+
+  if (isAngryOrDispute(message.subject, message.body)) {
+    await cancelSalesFollowups(store, contact?.id ?? null, from, nowIso);
+    await markLatestMessage(store, message.messageId, {
+      contact_id: contact?.id ?? null,
+      parsed_intent: "needs_human",
+      is_real_human: true,
+      parser_json: { labels: message.labelIds, needs_joe: true, subject: message.subject, flag: "needs_joe" },
+    });
+    return { action: "needs_joe" };
   }
 
   if (isCoiIntake(message.subject, message.body)) {
@@ -155,8 +199,42 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
       },
       nowIso
     );
+    await cancelSalesFollowups(store, contact?.id ?? null, from, nowIso);
+    const lang = detectInboundLang(`${message.subject}\n${message.body}`);
+    const facts = await insuranceFactLines(store);
+    const coiBody = withoutHistoricalPrices(coiFactsBody(facts, lang), message.body);
+    const coiReport = {
+      ...runPreflight({
+        body: coiBody,
+        subject: "Certificate request",
+        suppressedReason: contact?.suppressed_reason,
+        suppressedCodes: contact?.suppressed_codes,
+        suppressedAt: contact?.suppressed_at,
+      }),
+      pricing_source: await currentPricingSource(store),
+    };
+    if (preflightPassed(coiReport) && !contact?.suppressed_at) {
+      await store.insertOutbox(
+        {
+          channel: "gmail",
+          recipient: from,
+          sender: draftFromAlias(message.mailbox, message.to),
+          subject: "Certificate request",
+          body: coiBody,
+          status: "ready_for_joe",
+          preflight_report_json: coiReport,
+          created_by: "v7-gmail-reply-loop",
+          kind: "coi_facts",
+          contact_id: contact?.id ?? null,
+          source_message_id: message.messageId,
+          dedupe_key: `gmail:${message.messageId}`,
+        },
+        nowIso
+      );
+    }
     await markLatestMessage(store, message.messageId, {
       contact_id: contact?.id ?? null,
+      is_real_human: true,
       parser_json: {
         tag: "coi_intake",
         labels: message.labelIds,
@@ -164,6 +242,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
         gmail_thread_id: message.threadId,
         sender: from,
         subject: message.subject,
+        needs_joe: true,
       },
       handled_at: nowIso,
     });
@@ -174,14 +253,23 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
   const building = contact?.building_id ? await store.getBuilding(contact.building_id) : null;
   const hold = building != null && building.vendor_status !== "approved";
   const draftIntent = hold ? "coi_hold" : intent;
-  const body = hold ? coiHoldBody() : replyDraftBody(intent);
-  const report = runPreflight({
-    body,
-    subject: hold ? "Building access" : "Preppy Services",
-    suppressedReason: contact?.suppressed_reason,
-    suppressedCodes: contact?.suppressed_codes,
-    suppressedAt: contact?.suppressed_at,
-  });
+  const lang = detectInboundLang(`${message.subject}\n${message.body}`);
+  await cancelSalesFollowups(store, contact?.id ?? null, from, nowIso);
+  const pricingSource = await currentPricingSource(store);
+  const rawBody = hold
+    ? lang === "es" ? coiHoldBodyEs() : coiHoldBody()
+    : lang === "es" ? replyDraftBodyEs(intent) : replyDraftBody(intent);
+  const body = withoutHistoricalPrices(rawBody, message.body);
+  const report = {
+    ...runPreflight({
+      body,
+      subject: hold ? "Building access" : "Preppy Services",
+      suppressedReason: contact?.suppressed_reason,
+      suppressedCodes: contact?.suppressed_codes,
+      suppressedAt: contact?.suppressed_at,
+    }),
+    pricing_source: pricingSource,
+  };
   if (!preflightPassed(report) || contact?.suppressed_at) {
     const code = contact?.suppressed_at || report.violations.some((item) => item.code === "suppressed")
       ? "suppression_block"
@@ -194,7 +282,7 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
     {
       channel: "gmail",
       recipient: from,
-      sender: "info@preppyservices.com",
+      sender: draftFromAlias(message.mailbox, message.to),
       subject: hold ? "Building access" : "Preppy Services",
       body,
       status: "ready_for_joe",
@@ -210,7 +298,9 @@ export async function processInboundGmail(store: V7Store, message: InboundGmail,
   await markLatestMessage(store, message.messageId, {
     contact_id: contact?.id ?? null,
     parsed_intent: intent,
+    is_real_human: true,
     outbox_id: drafted !== "duplicate" && drafted !== "blocked" ? drafted.id : null,
+    parser_json: { labels: message.labelIds, needs_joe: true, subject: message.subject, pricing_source: pricingSource },
   });
   if (drafted === "duplicate" || drafted === "blocked") {
     if (drafted === "duplicate") recordPreflight(store, { source: "gmail", reasonCode: "duplicate_event" });

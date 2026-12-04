@@ -116,6 +116,12 @@ async function readMessage(fetchImpl: typeof fetch, token: string, id: string): 
     subject: header("subject"),
     body: decodeBody(json.payload),
     receivedAt: received,
+    headers: {
+      "auto-submitted": header("auto-submitted"),
+      "x-autoreply": header("x-autoreply"),
+      "x-autorespond": header("x-autorespond"),
+      precedence: header("precedence"),
+    },
   };
 }
 

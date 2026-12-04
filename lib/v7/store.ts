@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import type { OpsEventInsert, OpsEventRow } from "./ops-events";
+import { type SendClaimBounds } from "./safe-send";
 import { suppressionCodes } from "./suppression";
 import {
   ATTRIBUTION_EXPORT_COLUMNS,
@@ -82,6 +84,8 @@ export type V7Store = {
   listOutboxByStatus(status: OutboxStatus): Promise<OutboxRow[]>;
   getOutbox(id: string): Promise<OutboxRow | null>;
   updateOutbox(id: string, patch: Partial<OutboxRow>, expectStatus?: OutboxStatus): Promise<OutboxRow | null>;
+  claimApprovedSend(id: string, bounds: SendClaimBounds): Promise<OutboxRow | null>;
+  countSentBetween(startIso: string, endIso: string): Promise<number | null>;
   upsertCompliance(row: ComplianceUpsert, nowIso: string): Promise<ComplianceRow>;
   listOpenCompliance(): Promise<ComplianceRow[]>;
   insertRevenue(row: RevenueInsert): Promise<"inserted" | "duplicate">;
@@ -89,6 +93,8 @@ export type V7Store = {
   listAttribution(): Promise<AttributionExportRow[]>;
   patchQuoteUtm(id: string, utm: JsonObject): Promise<void>;
   insertException(row: ExceptionInsert): Promise<void>;
+  insertOpsEvent(row: OpsEventInsert): Promise<void>;
+  listOpsEvents(sinceIso?: string): Promise<OpsEventRow[]>;
 };
 
 type MemoryContact = ContactWrite & {
@@ -206,6 +212,7 @@ export function createMemoryStore(): V7Store & {
   const quotes = new Map<string, JsonObject>();
   const attribution: AttributionExportRow[] = [];
   const exceptions: ExceptionInsert[] = [];
+  const events: OpsEventRow[] = [];
   facts.set("ops.sending_enabled", false);
 
   function safeById(id: string): SafeContact | null {
@@ -360,6 +367,7 @@ export function createMemoryStore(): V7Store & {
         send_after: row.send_after ?? null,
         approved_by: null,
         approved_at: null,
+        approved_hash: null,
         sent_at: null,
         provider_message_id: null,
         last_error: null,
@@ -381,6 +389,30 @@ export function createMemoryStore(): V7Store & {
       const next: OutboxRow = { ...current, ...patch, id: current.id, updated_at: new Date().toISOString() };
       outbox.set(id, next);
       return next;
+    },
+    async claimApprovedSend(id, bounds) {
+      const current = outbox.get(id);
+      if (!current || current.status !== "approved" || !current.approved_at) return null;
+      const approvedMs = Date.parse(current.approved_at);
+      const notBefore = Date.parse(bounds.notBeforeIso);
+      const withinFrom = Date.parse(bounds.withinFromIso);
+      if (!Number.isFinite(approvedMs) || !Number.isFinite(notBefore) || !Number.isFinite(withinFrom)) return null;
+      if (!(approvedMs > notBefore) || approvedMs < withinFrom) return null;
+      const next: OutboxRow = { ...current, status: "sending", updated_at: new Date().toISOString() };
+      outbox.set(id, next);
+      return next;
+    },
+    async countSentBetween(startIso, endIso) {
+      const start = Date.parse(startIso);
+      const end = Date.parse(endIso);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+      let count = 0;
+      for (const row of outbox.values()) {
+        if (row.status !== "sent" || !row.sent_at) continue;
+        const at = Date.parse(row.sent_at);
+        if (Number.isFinite(at) && at >= start && at < end) count += 1;
+      }
+      return count;
     },
     async upsertCompliance(row, nowIso) {
       const key = `${row.item_type}:${row.subject}`;
@@ -422,9 +454,26 @@ export function createMemoryStore(): V7Store & {
     async insertException(row) {
       exceptions.push(JSON.parse(JSON.stringify(row)) as ExceptionInsert);
     },
+    async insertOpsEvent(row) {
+      events.push({
+        id: `ev_${randomUUID()}`,
+        source: row.source,
+        kind: row.kind,
+        ok: row.ok,
+        detail: row.detail ?? {},
+        created_at: new Date().toISOString(),
+      });
+    },
+    async listOpsEvents(sinceIso) {
+      const since = sinceIso ? Date.parse(sinceIso) : null;
+      return events.filter((row) => {
+        if (since == null || !Number.isFinite(since)) return true;
+        return Date.parse(row.created_at) >= since;
+      });
+    },
   };
 
-  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions });
+  return Object.assign(store, { contacts, buildings, messages, outbox, compliance, revenue, facts, quotes, attribution, exceptions, events });
 }
 
 type StorageConfig = { origin: string; key: string };
@@ -609,6 +658,29 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
       });
       return one(result.data);
     },
+    async claimApprovedSend(id, bounds) {
+      const path =
+        `/rest/v1/preppy_outbox?id=eq.${encodeURIComponent(id)}` +
+        `&status=eq.approved` +
+        `&approved_at=gt.${encodeURIComponent(bounds.notBeforeIso)}` +
+        `&approved_at=gte.${encodeURIComponent(bounds.withinFromIso)}`;
+      const result = await rest<OutboxRow[]>(path, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "sending" }),
+      });
+      if (!result.ok || !Array.isArray(result.data) || result.data.length !== 1) return null;
+      return result.data[0] ?? null;
+    },
+    async countSentBetween(startIso, endIso) {
+      const path =
+        `/rest/v1/preppy_outbox?select=id&status=eq.sent` +
+        `&sent_at=gte.${encodeURIComponent(startIso)}` +
+        `&sent_at=lt.${encodeURIComponent(endIso)}`;
+      const result = await rest<Array<{ id: string }>>(path);
+      if (!result.ok || !Array.isArray(result.data)) return null;
+      return result.data.length;
+    },
     async upsertCompliance(row, _nowIso) {
       const result = await rest<ComplianceRow[]>(`/rest/v1/preppy_compliance_items?on_conflict=item_type,subject`, {
         method: "POST",
@@ -662,6 +734,25 @@ export function createPostgrestStore(env: PostgrestEnv, fetchImpl: typeof fetch)
       } catch {
         // A missing table or a network miss must not break the caller.
       }
+    },
+    async insertOpsEvent(row) {
+      try {
+        await rest(`/rest/v1/ops_events`, {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ source: row.source, kind: row.kind, ok: row.ok, detail: row.detail ?? {} }),
+        });
+      } catch {
+        // A missing ops_events table must not block the webhook or cron.
+      }
+    },
+    async listOpsEvents(sinceIso) {
+      const since = sinceIso ? `&created_at=gte.${encodeURIComponent(sinceIso)}` : "";
+      const result = await rest<OpsEventRow[]>(
+        `/rest/v1/ops_events?select=id,source,kind,ok,detail,created_at&order=created_at.desc&limit=500${since}`
+      );
+      if (!result.ok || !Array.isArray(result.data)) return [];
+      return result.data;
     },
   };
 }

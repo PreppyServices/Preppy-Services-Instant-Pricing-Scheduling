@@ -1,9 +1,10 @@
 import { followupBody } from "./copy";
+import { recordOpsEvent } from "./ops-events";
 import { cronAuthorized } from "./cron-auth";
 import { preflightPassed, runPreflight } from "./preflight";
 import { isRecord, type V7Store } from "./store";
 import type { FollowupSlot } from "./quote-pipeline";
-import type { MessageRow, SafeContact } from "./types";
+import type { MessageRow, OutboxStatus, SafeContact } from "./types";
 
 export type FollowupDeps = {
   cronSecret?: string;
@@ -13,10 +14,12 @@ export type FollowupDeps = {
 
 export async function handleFollowupClock(request: Request, deps: FollowupDeps): Promise<Response> {
   if (!cronAuthorized(request, deps.cronSecret)) {
+    await recordOpsEvent(deps.store, { source: "followup-clock", kind: "cron", ok: false, detail: { status: 401 } });
     return json(401, { ok: false, reason: "unauthorized" });
   }
   const nowMs = deps.nowMs ?? Date.now();
   const result = await runFollowupClock(deps.store, nowMs);
+  await recordOpsEvent(deps.store, { source: "followup-clock", kind: "cron", ok: true, detail: { status: 200 } });
   return json(200, { ok: true, ...result });
 }
 
@@ -89,6 +92,45 @@ export async function runFollowupClock(store: V7Store, nowMs: number): Promise<{
     if (saved !== "duplicate" && saved !== "blocked") drafted += 1;
   }
   return { drafted, canceled };
+}
+
+const FOLLOWUP_STATUSES = ["draft", "ready_for_joe", "approved", "preflight_failed"] as const;
+
+/** A real reply or a stop request ends that contact's unsent sales follow-ups. */
+export async function cancelSalesFollowups(
+  store: V7Store,
+  contactId: string | null,
+  email: string,
+  nowIso: string
+): Promise<number> {
+  let canceled = 0;
+  const wanted = email.trim().toLowerCase();
+  const messages = await store.listMessages();
+  for (const message of messages) {
+    if (!isRecord(message.parser_json) || message.parser_json.type !== "followup_clock") continue;
+    if (message.parser_json.status !== "scheduled") continue;
+    const sameContact = !!contactId && message.contact_id === contactId;
+    const sameEmail = !!wanted && (message.from_handle ?? "").toLowerCase() === wanted;
+    if (!sameContact && !sameEmail) continue;
+    await store.updateMessage(message.id, {
+      handled_at: nowIso,
+      parser_json: { ...message.parser_json, status: "canceled" },
+    });
+    canceled += 1;
+  }
+  for (const status of FOLLOWUP_STATUSES) {
+    const rows = await store.listOutboxByStatus(status);
+    for (const row of rows) {
+      const followup = (row.kind ?? "").startsWith("followup_") || (row.dedupe_key ?? "").startsWith("followup:");
+      if (!followup) continue;
+      const sameContact = !!contactId && row.contact_id === contactId;
+      const sameEmail = row.recipient.trim().toLowerCase() === wanted;
+      if (!sameContact && !sameEmail) continue;
+      const updated = await store.updateOutbox(row.id, { status: "canceled", last_error: "reply_canceled" }, status as OutboxStatus);
+      if (updated) canceled += 1;
+    }
+  }
+  return canceled;
 }
 
 function shouldCancel(contact: SafeContact | null, messages: MessageRow[], current: MessageRow, quoteRequestId: string): boolean {

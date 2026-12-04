@@ -1,4 +1,6 @@
-import { clientIp, lockoutMessage, loginLockStatus, recordLoginFailure, recordLoginSuccess } from "./login-lockout";
+import { collectHealthReport, isUnhandledHumanReply } from "./health-report";
+import { clientIp, lockoutMessage, loginLockStatus, recordLoginFailure, recordLoginSuccess, storedLoginLockStatus, storedRecordLoginFailure, storedRecordLoginSuccess } from "./login-lockout";
+import { plainTextEmail } from "./plain-text";
 import {
   authConfigured,
   clearCookieHeader,
@@ -14,9 +16,19 @@ import {
   type OwnerSession,
 } from "./ops-auth";
 import { preflightPassed, runPreflight, type PreflightReport } from "./preflight";
+import {
+  APPROVAL_TTL_MS,
+  DAILY_SEND_CAP,
+  SENDING_ENABLED_AT,
+  approvalHash,
+  approvalSendWindow,
+  nyDayWindow,
+  recordSendingEnabledAt,
+  sendBlockReason,
+} from "./safe-send";
 import { mapGuardCode, recordDraftEdit, recordLockout, recordPreflight } from "./rsi-hook";
-import { scrubTree, type V7Store } from "./store";
-import type { ComplianceRow, OutboxRow, SafeContact } from "./types";
+import { isRecord, scrubTree, type V7Store } from "./store";
+import type { ComplianceRow, MessageRow, OutboxRow, SafeContact } from "./types";
 
 export type OpsDeps = {
   env: OpsAuthEnv;
@@ -49,7 +61,7 @@ export async function handleOpsLogin(
   store?: V7Store | null
 ): Promise<Response> {
   const ip = clientIp(request);
-  const locked = loginLockStatus(ip, nowMs);
+  const locked = store ? await storedLoginLockStatus(store, ip, nowMs) : loginLockStatus(ip, nowMs);
   if (locked.locked) {
     recordLockout(store);
     return lockoutResponse(locked.retryAfter);
@@ -63,14 +75,15 @@ export async function handleOpsLogin(
   }
   const password = body && typeof body === "object" && !Array.isArray(body) ? (body as { password?: unknown }).password : null;
   if (typeof password !== "string" || !passwordMatches(password, env.OPS_OWNER_PASSWORD)) {
-    const next = recordLoginFailure(ip, nowMs);
+    const next = store ? await storedRecordLoginFailure(store, ip, nowMs) : recordLoginFailure(ip, nowMs);
     if (next.locked) {
       recordLockout(store);
       return lockoutResponse(next.retryAfter);
     }
     return json(401, { ok: false, reason: "unauthorized" });
   }
-  recordLoginSuccess(ip);
+  if (store) await storedRecordLoginSuccess(store, ip);
+  else recordLoginSuccess(ip);
   const token = signSession(env.OPS_OWNER_SESSION_SECRET?.trim() ?? "", nowMs);
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
@@ -97,17 +110,31 @@ export async function handleOpsLogout(request: Request, env: OpsAuthEnv, nowMs =
 export async function handleOpsQueue(request: Request, deps: OpsDeps): Promise<Response> {
   const session = requireSession(request, deps);
   if (!session) return json(401, { ok: false, reason: "unauthorized" });
+  const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
+  await recordSendingEnabledAt(deps.store, nowIso);
   const sendingEnabled = await deps.store.sendingEnabled();
   const pending = await deps.store.listOutboxByStatus("ready_for_joe");
   const approved = await deps.store.listOutboxByStatus("approved");
   const cards = await Promise.all([...pending, ...approved].map((row) => cardFor(deps.store, row)));
   const compliance = await deps.store.listOpenCompliance();
+  const nowMs = deps.nowMs ?? Date.now();
+  const health = await collectHealthReport(deps.store, nowMs);
+  const humanReplies = (await deps.store.listMessages())
+    .filter((row) => row.direction === "inbound" && row.is_real_human === true)
+    .filter((row) => !isRecord(row.parser_json) || row.parser_json.type !== "followup_clock")
+    .map((row) => humanCard(row))
+    .sort((a, b) => {
+      if (a.handled !== b.handled) return a.handled ? 1 : -1;
+      return b.receivedAt.localeCompare(a.receivedAt);
+    });
   return json(200, scrubTree({
     ok: true,
     csrf: session.csrf,
     sendingEnabled,
     outbox: cards,
     compliance: compliance.map(complianceCard),
+    humanReplies,
+    gmailWatch: { daysLeft: health.daysLeft, alert: health.alert },
   }));
 }
 
@@ -181,6 +208,12 @@ export async function handleOpsApprove(request: Request, deps: OpsDeps): Promise
       status: "approved",
       approved_by: "joe",
       approved_at: nowIso,
+      approved_hash: approvalHash({
+        recipient: row.recipient,
+        sender: row.sender,
+        subject: row.subject,
+        body: row.body,
+      }),
       preflight_report_json: report,
     },
     "ready_for_joe"
@@ -207,40 +240,62 @@ export async function handleOpsSend(request: Request, deps: OpsDeps): Promise<Re
   const row = await deps.store.getOutbox(id);
   if (!row) return json(404, { ok: false, reason: "missing" });
   if (row.status === "sent") return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
+  if (row.status === "failed") return json(409, { ok: false, reason: "send_failed" });
+  if (row.status === "sending") return json(409, { ok: false, reason: "send_claimed" });
   if (row.status !== "approved" || row.approved_by !== "joe") return json(409, { ok: false, reason: "not_approved" });
   if (!row.recipient.includes("@")) return json(409, { ok: false, reason: "gmail_recipient" });
   if (!(await deps.store.sendingEnabled())) {
     recordPreflight(deps.store, { source: "ops_send", reasonCode: "sending_disabled", outboxId: id });
     return json(409, { ok: false, reason: "sending_disabled" });
   }
-  if (row.provider_message_id) return json(200, { ok: true, alreadySent: true, providerMessageId: row.provider_message_id });
-  const claim = `claim:${id}`;
-  const claimed = await deps.store.updateOutbox(id, { provider_message_id: claim }, "approved");
-  if (!claimed || claimed.provider_message_id !== claim) {
+  const nowMs = deps.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  await recordSendingEnabledAt(deps.store, nowIso);
+  const enabledAtRaw = await deps.store.getFact(SENDING_ENABLED_AT);
+  const enabledAt = typeof enabledAtRaw === "string" ? enabledAtRaw : null;
+  const window = approvalSendWindow({ approvedAt: row.approved_at, enabledAt, nowMs });
+  if (window !== "ok") return json(409, { ok: false, reason: window });
+  if (!row.approved_hash) return json(409, { ok: false, reason: "hash_missing" });
+  if (await sendBlockReason(deps.store, row)) return json(409, { ok: false, reason: "not_eligible" });
+  const day = nyDayWindow(nowMs);
+  const sentToday = await deps.store.countSentBetween(day.startIso, day.endIso);
+  if (sentToday == null) return json(503, { ok: false, reason: "send_unavailable" });
+  if (sentToday >= DAILY_SEND_CAP) return json(409, { ok: false, reason: "daily_cap" });
+  const claimed = await deps.store.claimApprovedSend(id, {
+    notBeforeIso: enabledAt ?? "",
+    withinFromIso: new Date(nowMs - APPROVAL_TTL_MS).toISOString(),
+  });
+  if (!claimed) {
     const again = await deps.store.getOutbox(id);
     if (again?.status === "sent") return json(200, { ok: true, alreadySent: true, providerMessageId: again.provider_message_id });
     return json(409, { ok: false, reason: "send_claimed" });
   }
+  if (approvalHash(claimed) !== claimed.approved_hash) {
+    await deps.store.updateOutbox(id, { status: "failed", last_error: "hash_mismatch" }, "sending");
+    return json(409, { ok: false, reason: "hash_mismatch" });
+  }
   if (!deps.gmail.configured) {
-    await deps.store.updateOutbox(id, { provider_message_id: null, last_error: "gmail_unconfigured" }, "approved");
+    await deps.store.updateOutbox(id, { status: "failed", last_error: "gmail_unconfigured" }, "sending");
     return json(503, { ok: false, reason: "gmail_unconfigured" });
   }
   try {
     const sent = await deps.gmail.send({
-      from: row.sender ?? "info@preppyservices.com",
-      to: row.recipient,
-      subject: row.subject ?? "Preppy Services",
-      body: row.body,
+      from: claimed.sender ?? "info@preppyservices.com",
+      to: claimed.recipient,
+      subject: claimed.subject ?? "Preppy Services",
+      body: claimed.body,
     });
     const marked = await deps.store.updateOutbox(
       id,
-      { status: "sent", provider_message_id: sent.id, sent_at: new Date(deps.nowMs ?? Date.now()).toISOString(), last_error: null },
-      "approved"
+      { status: "sent", provider_message_id: sent.id, sent_at: nowIso, last_error: null },
+      "sending"
     );
-    if (!marked) return json(200, { ok: true, alreadySent: true });
+    if (!marked) {
+      await deps.store.updateOutbox(id, { status: "sent", provider_message_id: sent.id, sent_at: nowIso, last_error: null });
+    }
     return json(200, { ok: true, sent: true, providerMessageId: sent.id });
   } catch {
-    await deps.store.updateOutbox(id, { provider_message_id: null, last_error: "gmail_failed" }, "approved");
+    await deps.store.updateOutbox(id, { status: "failed", provider_message_id: null, last_error: "gmail_failed" }, "sending");
     return json(502, { ok: false, reason: "gmail_failed" });
   }
 }
@@ -273,6 +328,19 @@ async function cardFor(store: V7Store, row: OutboxRow): Promise<QueueCard> {
     vendorStatus: building?.vendor_status ?? null,
     preflight,
     contact,
+  };
+}
+
+function humanCard(row: MessageRow) {
+  const subject = isRecord(row.parser_json) && typeof row.parser_json.subject === "string" ? row.parser_json.subject : "";
+  return {
+    id: row.id,
+    from: row.from_handle ?? "",
+    subject,
+    body: plainTextEmail(row.body_text ?? ""),
+    receivedAt: row.received_at,
+    handled: !isUnhandledHumanReply(row),
+    needsJoe: isRecord(row.parser_json) && row.parser_json.needs_joe === true,
   };
 }
 

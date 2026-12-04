@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { etDateString } from "../slotRules";
 import { FOUNDING_DEADLINE, foundingMemberBody, reviewRequestBody } from "./copy";
+import { recordOpsEvent } from "./ops-events";
 import { preflightPassed, runPreflight } from "./preflight";
 import { recordPreflight } from "./rsi-hook";
 import { isRecord, type V7Store } from "./store";
@@ -73,6 +74,7 @@ export async function handleJobberHook(request: Request, deps: JobberHookDeps): 
   const header = request.headers.get("x-jobber-hmac-sha256") ?? "";
   if (!header || !jobberSignatureMatches(raw, secret, header)) {
     recordPreflight(deps.store, { source: "jobber", reasonCode: "bad_hmac" });
+    await recordOpsEvent(deps.store, { source: "jobber", kind: "webhook", ok: false, detail: { status: 401 } });
     return new Response(null, { status: 401 });
   }
   let parsed: unknown = null;
@@ -82,7 +84,9 @@ export async function handleJobberHook(request: Request, deps: JobberHookDeps): 
     parsed = null;
   }
   const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
-  const task = processJobberEvent(deps.store, deps.jobber, parsed, nowIso, deps.nowMs ?? Date.now()).catch(() => undefined);
+  const task = processJobberEvent(deps.store, deps.jobber, parsed, nowIso, deps.nowMs ?? Date.now())
+    .then(() => recordOpsEvent(deps.store, { source: "jobber", kind: "webhook", ok: true, detail: { status: 200 } }))
+    .catch(() => recordOpsEvent(deps.store, { source: "jobber", kind: "webhook", ok: false, detail: { status: 500 } }));
   if (deps.waitUntil) deps.waitUntil(task);
   else await task;
   return new Response(null, { status: 200 });
@@ -127,6 +131,13 @@ async function settlePaid(
 ): Promise<{ revenue: "inserted" | "duplicate" | "skipped"; review: boolean; founding: boolean }> {
   const contact = await linkClient(store, invoice.clientId, invoice.clientEmail, nowIso);
   const attribution = attributionFrom(contact);
+  // Paid invoices are not filtered by amount. A $1 test invoice still continues.
+  await recordOpsEvent(store, {
+    source: "jobber",
+    kind: "invoice_paid_recheck",
+    ok: true,
+    detail: { invoiceId: invoice.id, paid: true, amountUsd: invoice.total },
+  });
   const revenue = await store.insertRevenue({
     source: "jobber",
     source_event_id: `payment_received:${invoice.id}`,
@@ -141,8 +152,20 @@ async function settlePaid(
     jobber_invoice_id: invoice.id,
     attribution_json: attribution,
   });
+  await recordOpsEvent(store, {
+    source: "jobber",
+    kind: "revenue_event",
+    ok: revenue === "inserted" || revenue === "duplicate",
+    detail: { invoiceId: invoice.id, result: revenue },
+  });
   const jobKey = invoice.jobId ?? invoice.id;
   const review = await stageReview(store, contact, jobKey, invoice.clientEmail, nowIso);
+  await recordOpsEvent(store, {
+    source: "jobber",
+    kind: "review_draft",
+    ok: true,
+    detail: { invoiceId: invoice.id, created: review, duplicate: revenue === "duplicate" },
+  });
   const founding = await stageFounding(store, contact, jobKey, invoice.clientEmail, nowIso, nowMs);
   return { revenue, review, founding };
 }
@@ -183,6 +206,7 @@ async function stageReview(
     body: reviewRequestBody(),
     createdBy: "v7-jobber",
     nowIso,
+    status: "draft",
   });
 }
 
@@ -202,6 +226,7 @@ async function stageFounding(
     body: foundingMemberBody(),
     createdBy: "v7-jobber",
     nowIso,
+    status: "ready_for_joe",
   });
 }
 
@@ -209,7 +234,15 @@ async function stageDraft(
   store: V7Store,
   contact: SafeContact | null,
   email: string | null,
-  input: { dedupeKey: string; kind: string; subject: string; body: string; createdBy: string; nowIso: string }
+  input: {
+    dedupeKey: string;
+    kind: string;
+    subject: string;
+    body: string;
+    createdBy: string;
+    nowIso: string;
+    status: "draft" | "ready_for_joe";
+  }
 ): Promise<boolean> {
   const recipient = contact?.email_normalized ?? email;
   if (!recipient) return false;
@@ -228,7 +261,7 @@ async function stageDraft(
       sender: "info@preppyservices.com",
       subject: input.subject,
       body: input.body,
-      status: "ready_for_joe",
+      status: input.status,
       preflight_report_json: report,
       created_by: input.createdBy,
       kind: input.kind,
@@ -238,7 +271,7 @@ async function stageDraft(
     },
     input.nowIso
   );
-  return saved !== "duplicate" && saved !== "blocked" && saved.status === "ready_for_joe";
+  return saved !== "duplicate" && saved !== "blocked" && saved.status === input.status;
 }
 
 function completed(status: string): boolean {

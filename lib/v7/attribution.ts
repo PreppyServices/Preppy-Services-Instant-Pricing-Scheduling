@@ -1,4 +1,5 @@
 import { cronAuthorized } from "./cron-auth";
+import { recordOpsEvent } from "./ops-events";
 import { isSha256Hex } from "./hashes";
 import { csrfMatches, originAllowed, sessionFromRequest, type OpsAuthEnv } from "./ops-auth";
 import { ATTRIBUTION_EXPORT_COLUMNS, type AttributionExportRow } from "./types";
@@ -151,8 +152,12 @@ export async function syncAttribution(deps: AttributionDeps): Promise<{
 }
 
 export async function handleAttributionCron(request: Request, deps: AttributionDeps): Promise<Response> {
-  if (!cronAuthorized(request, deps.env.CRON_SECRET)) return json(401, { ok: false, reason: "unauthorized" });
+  if (!cronAuthorized(request, deps.env.CRON_SECRET)) {
+    await recordOpsEvent(deps.store, { source: "attribution-sync", kind: "cron", ok: false, detail: { status: 401 } });
+    return json(401, { ok: false, reason: "unauthorized" });
+  }
   const result = await syncAttribution(deps);
+  await recordOpsEvent(deps.store, { source: "attribution-sync", kind: "cron", ok: true, detail: { status: 200 } });
   return json(200, { ok: true, ...result });
 }
 

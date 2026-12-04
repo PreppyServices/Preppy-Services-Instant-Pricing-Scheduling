@@ -1,6 +1,7 @@
 import { createVerify, timingSafeEqual, createHash } from "node:crypto";
 
 import { GMAIL_GABY_ALIAS, GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS } from "./copy";
+import { recordOpsEvent } from "./ops-events";
 import { processInboundGmail, type InboundGmail } from "./gmail-reply-loop";
 import { isRecord, type V7Store } from "./store";
 
@@ -102,7 +103,10 @@ export async function authorizeGmailPush(request: Request, deps: Pick<GmailHookD
 }
 
 export async function handleGmailHook(request: Request, deps: GmailHookDeps): Promise<Response> {
-  if (!(await authorizeGmailPush(request, deps))) return new Response(null, { status: 401 });
+  if (!(await authorizeGmailPush(request, deps))) {
+    await recordOpsEvent(deps.store, { source: "gmail", kind: "webhook", ok: false, detail: { status: 401 } });
+    return new Response(null, { status: 401 });
+  }
   let body: unknown = null;
   try {
     body = await request.json();
@@ -110,9 +114,17 @@ export async function handleGmailHook(request: Request, deps: GmailHookDeps): Pr
     body = null;
   }
   const notice = decodePubSubPush(body);
-  if (!notice) return new Response(null, { status: 400 });
-  if (!ALLOWED.has(notice.emailAddress)) return new Response(null, { status: 200 });
-  const task = processGmailNotification(deps.store, deps.gmail, notice, new Date(deps.nowMs ?? Date.now()).toISOString()).catch(() => undefined);
+  if (!notice) {
+    await recordOpsEvent(deps.store, { source: "gmail", kind: "webhook", ok: false, detail: { status: 400 } });
+    return new Response(null, { status: 400 });
+  }
+  if (!ALLOWED.has(notice.emailAddress)) {
+    await recordOpsEvent(deps.store, { source: "gmail", kind: "webhook", ok: true, detail: { status: 200 } });
+    return new Response(null, { status: 200 });
+  }
+  const task = processGmailNotification(deps.store, deps.gmail, notice, new Date(deps.nowMs ?? Date.now()).toISOString())
+    .then(() => recordOpsEvent(deps.store, { source: "gmail", kind: "webhook", ok: true, detail: { status: 200 } }))
+    .catch(() => recordOpsEvent(deps.store, { source: "gmail", kind: "webhook", ok: false, detail: { status: 500 } }));
   if (deps.waitUntil) deps.waitUntil(task);
   else await task;
   return new Response(null, { status: 200 });
@@ -141,8 +153,12 @@ export async function processGmailNotification(
   const existing = readHistoryCursor(state);
   const cursor = existing?.historyId ?? null;
   if (!cursor) {
-    state[GMAIL_CURSOR_KEY] = { historyId: notice.historyId, expiration: null };
-    await store.upsertUnlockedFact(GMAIL_HISTORY_FACT, "ops", state, "v7 gmail history cursor");
+    await store.upsertUnlockedFact(
+      GMAIL_HISTORY_FACT,
+      "ops",
+      { [GMAIL_CURSOR_KEY]: { historyId: notice.historyId, expiration: null } },
+      "v7 gmail history cursor"
+    );
     return;
   }
   if (!gmail.configured) return;
@@ -152,8 +168,12 @@ export async function processGmailNotification(
     await processInboundGmail(store, { ...message, mailbox: tagInboundMailbox(message) }, nowIso);
   }
   const expiration = state[GMAIL_CURSOR_KEY]?.expiration ?? existing?.expiration ?? null;
-  state[GMAIL_CURSOR_KEY] = { historyId: page.historyId || notice.historyId, expiration };
-  await store.upsertUnlockedFact(GMAIL_HISTORY_FACT, "ops", state, "v7 gmail history cursor");
+  await store.upsertUnlockedFact(
+    GMAIL_HISTORY_FACT,
+    "ops",
+    { [GMAIL_CURSOR_KEY]: { historyId: page.historyId || notice.historyId, expiration } },
+    "v7 gmail history cursor"
+  );
 }
 
 export function historyNewer(stored: string, incoming: string): "older" | "same" | "newer" {

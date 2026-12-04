@@ -63,7 +63,15 @@ export type ContactKind =
 
 export type VendorStatus = "not_started" | "packet_sent" | "pending" | "approved" | "rejected" | "paused";
 
-export type OutboxStatus = "draft" | "preflight_failed" | "ready_for_joe" | "approved" | "sent" | "canceled";
+export type OutboxStatus =
+  | "draft"
+  | "preflight_failed"
+  | "ready_for_joe"
+  | "approved"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "canceled";
 
 export type MessageChannel =
   | "gmail"
@@ -171,6 +179,7 @@ export type OutboxRow = {
   send_after: string | null;
   approved_by: string | null;
   approved_at: string | null;
+  approved_hash: string | null;
   sent_at: string | null;
   provider_message_id: string | null;
   last_error: string | null;

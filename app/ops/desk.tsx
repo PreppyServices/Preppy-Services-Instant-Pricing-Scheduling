@@ -26,11 +26,23 @@ type Compliance = {
   notes: string | null;
 };
 
+type HumanReply = {
+  id: string;
+  from: string;
+  subject: string;
+  body: string;
+  receivedAt: string;
+  handled: boolean;
+  needsJoe: boolean;
+};
+
 type Queue = {
   csrf: string;
   sendingEnabled: boolean;
   outbox: Card[];
   compliance: Compliance[];
+  humanReplies?: HumanReply[];
+  gmailWatch?: { daysLeft: number | null; alert: boolean };
 };
 
 export default function OpsDesk() {
@@ -86,6 +98,7 @@ export default function OpsDesk() {
 
   const pending = queue?.outbox.filter((card) => card.status === "ready_for_joe") ?? [];
   const approved = queue?.outbox.filter((card) => card.status === "approved") ?? [];
+  const replies = [...(queue?.humanReplies ?? [])].sort((a, b) => Number(a.handled) - Number(b.handled) || b.receivedAt.localeCompare(a.receivedAt));
 
   return (
     <main>
@@ -95,6 +108,21 @@ export default function OpsDesk() {
           Log out
         </button>
       </div>
+      {queue?.gmailWatch?.alert ? (
+        <p className="mt-4 rounded-2xl bg-[#f8e6e6] px-4 py-3 text-sm font-medium">
+          Gmail watch needs attention. {queue.gmailWatch.daysLeft == null ? "No watch expiration is saved." : `About ${queue.gmailWatch.daysLeft.toFixed(1)} days left.`}
+        </p>
+      ) : null}
+      <section className="mt-6 space-y-4">
+        <h2 className="text-lg font-semibold">Human replies ({replies.filter((reply) => !reply.handled).length} unhandled)</h2>
+        {replies.map((reply) => (
+          <article key={reply.id} className="rounded-2xl border border-[#e7ded3] bg-white p-4">
+            <p className="text-sm text-[#5c6b7a]">{reply.from}</p>
+            <p className="mt-1 font-medium">{reply.subject || "No subject"}</p>
+            <pre className="mt-3 whitespace-pre-wrap font-sans text-sm">{reply.body}</pre>
+          </article>
+        ))}
+      </section>
       <p className={`mt-4 rounded-2xl px-4 py-3 text-sm font-medium ${queue?.sendingEnabled ? "bg-[#e5f2e8]" : "bg-[#f8e6e6]"}`}>
         {queue?.sendingEnabled ? "Sending is on. Approved drafts still wait for Send approved." : "Sending is off. Approving a draft does not send it."}
       </p>

@@ -1,4 +1,5 @@
 import { GMAIL_GABY_ALIAS, GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS, WATCH_MAILBOXES } from "./copy";
+import { recordOpsEvent } from "./ops-events";
 import { cronAuthorized } from "./cron-auth";
 import {
   GMAIL_CURSOR_KEY,
@@ -28,16 +29,26 @@ export type GmailWatchMailboxStatus = {
 };
 
 export async function handleGmailWatch(request: Request, deps: GmailWatchDeps): Promise<Response> {
-  if (!cronAuthorized(request, deps.cronSecret)) return json(401, { ok: false, reason: "unauthorized" });
-  if (!deps.gmail.configured) return json(503, { ok: false, reason: "gmail_unconfigured" });
+  if (!cronAuthorized(request, deps.cronSecret)) {
+    await recordOpsEvent(deps.store, { source: "gmail-watch", kind: "cron", ok: false, detail: { status: 401 } });
+    return json(401, { ok: false, reason: "unauthorized" });
+  }
+  if (!deps.gmail.configured) {
+    await recordOpsEvent(deps.store, { source: "gmail-watch", kind: "cron", ok: false, detail: { status: 503 } });
+    return json(503, { ok: false, reason: "gmail_unconfigured" });
+  }
   const nowIso = new Date(deps.nowMs ?? Date.now()).toISOString();
   const mailbox = WATCH_MAILBOXES[0];
   const watch = await deps.gmail.watch(mailbox);
   const state = await readHistoryState(deps.store);
   const existing = readHistoryCursor(state);
   const previous = existing?.historyId ?? watch.historyId;
-  state[GMAIL_CURSOR_KEY] = { historyId: previous, expiration: watch.expiration };
-  await deps.store.upsertUnlockedFact(GMAIL_HISTORY_FACT, "ops", state, "v7 gmail watch renewal");
+  await deps.store.upsertUnlockedFact(
+    GMAIL_HISTORY_FACT,
+    "ops",
+    { [GMAIL_CURSOR_KEY]: { historyId: previous, expiration: watch.expiration } },
+    "v7 gmail watch renewal"
+  );
   await processGmailNotification(deps.store, deps.gmail, { emailAddress: mailbox, historyId: watch.historyId }, nowIso);
   const cursor = readHistoryCursor(await readHistoryState(deps.store));
   const sendAs = await readSendAsStatus(deps.gmail);
@@ -59,7 +70,9 @@ export async function handleGmailWatch(request: Request, deps: GmailWatchDeps): 
       sendAs: sendAs.status,
     },
   ];
-  return json(200, { ok: true, mailboxes });
+  const response = json(200, { ok: true, mailboxes });
+  await recordOpsEvent(deps.store, { source: "gmail-watch", kind: "cron", ok: true, detail: { status: 200 } });
+  return response;
 }
 
 async function readSendAsStatus(gmail: GmailMailboxClient): Promise<{ address: string; status: GmailSendAsState }> {

@@ -22,6 +22,7 @@ import { handleJobberHook, jobberSignature, processJobberEvent } from "../lib/v7
 import { handleOpsApprove, handleOpsLogin, handleOpsQueue, handleOpsSend } from "../lib/v7/ops-desk.ts";
 import { passwordMatches, signSession } from "../lib/v7/ops-auth.ts";
 import { attachQuoteBackbone } from "../lib/v7/quote-pipeline.ts";
+import { approvalHash, nyDayWindow } from "../lib/v7/safe-send.ts";
 import { createMemoryStore, createPostgrestStore, scrubTree } from "../lib/v7/store.ts";
 import { ATTRIBUTION_EXPORT_COLUMNS, SAFE_CONTACT_COLUMNS } from "../lib/v7/types.ts";
 import { handleQuoteRequest } from "../lib/quoteRequests.ts";
@@ -396,6 +397,8 @@ const blockedSend = await handleOpsSend(
 );
 check(blockedSend.status === 409 && sends === 0 && gmailStore.outbox.get(pendingId)?.status === "approved", "sending_enabled false blocks delivery");
 gmailStore.facts.set("ops.sending_enabled", true);
+gmailStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
+gmailStore.buildings.set("tower", { id: "tower", name: "Tower", vendor_status: "approved" });
 const sent = await handleOpsSend(
   new Request("https://quote.preppyservices.com/api/ops/send", {
     method: "POST",
@@ -462,7 +465,7 @@ check(!!review && review.body === reviewRequestBody(), "the staged review draft 
 for (const phrase of reviewBanned) {
   check(!reviewText.includes(phrase) && !(review?.body ?? "").toLowerCase().includes(phrase), `t-review-neutral review draft does not contain ${phrase}`);
 }
-check(review?.status === "ready_for_joe", "the review draft waits for Joe");
+check(review?.status === "draft", "the review draft stays a draft and is not auto-sent");
 check([...jobberStore.outbox.values()].some((row) => row.kind === "founding_member" && row.contact_id === resident.id), "an eligible resident gets one Founding Member draft");
 await processJobberEvent(jobberStore, reader, { data: { webHookEvent: { topic: "INVOICE_UPDATE", itemId: "inv-legacy", occurredAt: nowIso } } }, nowIso, nowMs);
 check(![...jobberStore.outbox.values()].some((row) => row.kind === "founding_member" && row.contact_id === legacy.id), "legacy parity clients do not get the Founding Member draft");
@@ -874,6 +877,7 @@ check(queued !== "duplicate" && queued !== "blocked" && draftedOnly !== "duplica
 const queuedId = queued !== "duplicate" && queued !== "blocked" ? queued.id : "";
 const draftOnlyId = draftedOnly !== "duplicate" && draftedOnly !== "blocked" ? draftedOnly.id : "";
 flipStore.facts.set("ops.sending_enabled", true);
+flipStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
 let flipSends = 0;
 const flipGmail = {
   configured: true,
@@ -1134,18 +1138,28 @@ check(urlsUseMe(aliasScript.calls), "history and message URLs use users/me");
 check(tagged.messages.find((message) => message.messageId === "gaby-to")?.mailbox === "gaby@preppyservices.com", "a To: gaby@ message is tagged gaby@");
 check(tagged.messages.find((message) => message.messageId === "info-to")?.mailbox === "info@preppyservices.com", "a To: info@ message is tagged info");
 
+const gabyAliasStore = createMemoryStore();
 const gabyRouted = await processInboundGmail(
-  createMemoryStore(),
+  gabyAliasStore,
   tagged.messages.find((message) => message.messageId === "gaby-to") ?? inbound("gaby@preppyservices.com", "gaby-to", "Ada <ada@example.com>", "hello"),
   nowIso
 );
 check(gabyRouted.action === "draft", "a gaby-tagged message still drafts in the reply loop");
+check(
+  [...gabyAliasStore.outbox.values()].some((row) => row.sender === "gaby@preppyservices.com"),
+  "a gaby@ inbound draft uses From gaby@"
+);
+const infoAliasStore = createMemoryStore();
 const infoRouted = await processInboundGmail(
-  createMemoryStore(),
+  infoAliasStore,
   tagged.messages.find((message) => message.messageId === "info-to") ?? inbound("info@preppyservices.com", "info-to", "Bea <bea@example.com>", "hello"),
   nowIso
 );
 check(infoRouted.action === "draft", "an info-tagged message still drafts in the reply loop");
+check(
+  [...infoAliasStore.outbox.values()].some((row) => row.sender === "info@preppyservices.com"),
+  "an info@ inbound draft uses From info@"
+);
 
 const aliasSent = await aliasClient.send({
   from: "gaby@preppyservices.com",
@@ -1253,6 +1267,192 @@ check(
   "the cron keeps the existing info history cursor"
 );
 check(tokenUsesInfo(watchScript.calls) && urlsUseMe(watchScript.calls), "the cron uses the info token and users/me");
+
+const safeSendSql = readFileSync(join(root, "supabase/migrations/20261204_outbox_safe_send.sql"), "utf8");
+check(safeSendSql.includes("'sending'") && safeSendSql.includes("'failed'") && safeSendSql.includes("'canceled'"), "the safe-send migration allows sending, failed, and canceled");
+check(safeSendSql.includes("approved_hash") && safeSendSql.includes("approved_at") && safeSendSql.includes("provider_message_id"), "the safe-send migration adds the approval hash and provider id");
+check(safeSendSql.includes("josephlanigan@gmail.com") && safeSendSql.includes("status = 'approved'") && safeSendSql.includes("status = 'canceled'"), "the migration cancels approved rows, including the josephlanigan test draft");
+check(!safeSendSql.includes("ops.sending_enabled") , "the migration does not turn sending on");
+
+const nyDay = nyDayWindow(nowMs);
+check(nyDay.day === "2026-12-04" && nyDay.startIso === "2026-12-04T05:00:00.000Z", "the daily cap uses the America/New_York calendar day");
+check(gmailStore.outbox.get(pendingId)?.approved_hash === approvalHash({
+  recipient: gmailStore.outbox.get(pendingId)?.recipient ?? "",
+  sender: gmailStore.outbox.get(pendingId)?.sender ?? null,
+  subject: gmailStore.outbox.get(pendingId)?.subject ?? null,
+  body: gmailStore.outbox.get(pendingId)?.body ?? "",
+}), "approval stores the hash of recipient, sender, subject, and body");
+
+function ownerSend(store: ReturnType<typeof createMemoryStore>, id: string, gmailClient: typeof gmail) {
+  return handleOpsSend(
+    new Request("https://quote.preppyservices.com/api/ops/send", {
+      method: "POST",
+      headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }),
+    { env: ownerEnv, store, gmail: gmailClient, nowMs }
+  );
+}
+
+async function readyRow(store: ReturnType<typeof createMemoryStore>, dedupe: string, recipient = "guest@example.com") {
+  return store.insertOutbox(
+    {
+      channel: "gmail",
+      recipient,
+      sender: "info@preppyservices.com",
+      subject: "Preppy Services",
+      body: "Hello, we received your yes. Call or text 305-414-0305.",
+      status: "ready_for_joe",
+      preflight_report_json: { status: "PASS", violations: [] },
+      created_by: "safe-send-test",
+      kind: "yes",
+      dedupe_key: dedupe,
+    },
+    nowIso
+  );
+}
+
+const claimStore = createMemoryStore();
+claimStore.facts.set("ops.sending_enabled", true);
+claimStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
+const claimDraft = await readyRow(claimStore, "safe-claim");
+const claimId = claimDraft !== "duplicate" && claimDraft !== "blocked" ? claimDraft.id : "";
+const claimApproved = await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: claimId }),
+  }),
+  { env: ownerEnv, store: claimStore, gmail, nowMs }
+);
+check(claimApproved.status === 200 && !!claimStore.outbox.get(claimId)?.approved_hash, "safe send approval writes approved_hash");
+let claimSends = 0;
+const claimGmail = { ...gmail, async send() { claimSends += 1; return { id: "claim-sent" }; } };
+const [firstClaim, secondClaim] = await Promise.all([ownerSend(claimStore, claimId, claimGmail), ownerSend(claimStore, claimId, claimGmail)]);
+const claimStatuses = [firstClaim.status, secondClaim.status].sort();
+check(claimSends === 1 && claimStore.outbox.get(claimId)?.status === "sent" && claimStatuses.includes(200), "a double send claims once and calls Gmail once");
+check(claimStore.outbox.get(claimId)?.provider_message_id === "claim-sent", "a successful send stores the Gmail message id");
+
+const hashStore = createMemoryStore();
+hashStore.facts.set("ops.sending_enabled", true);
+hashStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
+const hashDraft = await readyRow(hashStore, "safe-hash");
+const hashId = hashDraft !== "duplicate" && hashDraft !== "blocked" ? hashDraft.id : "";
+await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: hashId }),
+  }),
+  { env: ownerEnv, store: hashStore, gmail, nowMs }
+);
+const hashRow = hashStore.outbox.get(hashId);
+if (hashRow) hashRow.body = "Hello, this text was edited after approval. Call or text 305-414-0305.";
+let hashSends = 0;
+const hashGmail = { ...gmail, async send() { hashSends += 1; return { id: "nope" }; } };
+const hashSend = await ownerSend(hashStore, hashId, hashGmail);
+check(hashSend.status === 409 && hashSends === 0 && hashStore.outbox.get(hashId)?.status === "failed" && hashStore.outbox.get(hashId)?.last_error === "hash_mismatch", "a hash mismatch is failed and is not sent");
+
+const staleStore = createMemoryStore();
+staleStore.facts.set("ops.sending_enabled", true);
+staleStore.facts.set("ops.sending_enabled_at", "2026-12-03T14:00:00.000Z");
+const staleDraft = await readyRow(staleStore, "safe-stale");
+const staleId = staleDraft !== "duplicate" && staleDraft !== "blocked" ? staleDraft.id : "";
+await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: staleId }),
+  }),
+  { env: ownerEnv, store: staleStore, gmail, nowMs }
+);
+const staleRow = staleStore.outbox.get(staleId);
+if (staleRow) staleRow.approved_at = "2026-12-03T14:30:00.000Z";
+let staleSends = 0;
+const staleGmail = { ...gmail, async send() { staleSends += 1; return { id: "nope" }; } };
+const staleSend = await ownerSend(staleStore, staleId, staleGmail);
+const staleBody = (await staleSend.json()) as { reason?: string };
+check(staleSend.status === 409 && staleBody.reason === "expired" && staleSends === 0 && staleStore.outbox.get(staleId)?.status === "approved", "an approval older than 24 hours is not sent");
+
+const earlyStore = createMemoryStore();
+earlyStore.facts.set("ops.sending_enabled", true);
+earlyStore.facts.set("ops.sending_enabled_at", "2026-12-04T16:00:00.000Z");
+const earlyDraft = await readyRow(earlyStore, "safe-early");
+const earlyId = earlyDraft !== "duplicate" && earlyDraft !== "blocked" ? earlyDraft.id : "";
+await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: earlyId }),
+  }),
+  { env: ownerEnv, store: earlyStore, gmail, nowMs }
+);
+let earlySends = 0;
+const earlyGmail = { ...gmail, async send() { earlySends += 1; return { id: "nope" }; } };
+const earlySend = await ownerSend(earlyStore, earlyId, earlyGmail);
+const earlyBody = (await earlySend.json()) as { reason?: string };
+check(earlySend.status === 409 && earlyBody.reason === "before_flip" && earlySends === 0 && earlyStore.outbox.get(earlyId)?.status === "approved", "an approval from before the flip needs a fresh approval");
+
+const capStore = createMemoryStore();
+capStore.facts.set("ops.sending_enabled", true);
+capStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
+for (let sentIndex = 0; sentIndex < 25; sentIndex += 1) {
+  const seeded = await readyRow(capStore, `safe-cap-${sentIndex}`, `cap${sentIndex}@example.com`);
+  if (seeded !== "duplicate" && seeded !== "blocked") {
+    await capStore.updateOutbox(seeded.id, { status: "sent", sent_at: nowIso, approved_by: "joe", approved_at: "2026-12-04T14:30:00.000Z" });
+  }
+}
+const capDraft = await readyRow(capStore, "safe-cap-next");
+const capId = capDraft !== "duplicate" && capDraft !== "blocked" ? capDraft.id : "";
+await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: capId }),
+  }),
+  { env: ownerEnv, store: capStore, gmail, nowMs }
+);
+let capSends = 0;
+const capGmail = { ...gmail, async send() { capSends += 1; return { id: "nope" }; } };
+const capSend = await ownerSend(capStore, capId, capGmail);
+const capBody = (await capSend.json()) as { reason?: string };
+check(capSend.status === 409 && capBody.reason === "daily_cap" && capSends === 0 && capStore.outbox.get(capId)?.status === "approved", "the 26th send in an America/New_York day is refused");
+
+const priorDay = await readyRow(capStore, "safe-prior-day", "yesterday@example.com");
+if (priorDay !== "duplicate" && priorDay !== "blocked") {
+  await capStore.updateOutbox(priorDay.id, { status: "sent", sent_at: "2026-12-04T04:30:00.000Z" });
+}
+check((await capStore.countSentBetween(nyDay.startIso, nyDay.endIso)) === 25, "a send from the previous New York day does not count toward the cap");
+
+const failStore = createMemoryStore();
+failStore.facts.set("ops.sending_enabled", true);
+failStore.facts.set("ops.sending_enabled_at", "2026-12-04T14:00:00.000Z");
+const failDraft = await readyRow(failStore, "safe-fail");
+const failId = failDraft !== "duplicate" && failDraft !== "blocked" ? failDraft.id : "";
+await handleOpsApprove(
+  new Request("https://quote.preppyservices.com/api/ops/approve", {
+    method: "POST",
+    headers: { cookie, origin: "https://quote.preppyservices.com", host: "quote.preppyservices.com", "x-ops-csrf": queue.csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: failId }),
+  }),
+  { env: ownerEnv, store: failStore, gmail, nowMs }
+);
+let failSends = 0;
+const failGmail = {
+  ...gmail,
+  async send() {
+    failSends += 1;
+    throw new Error("gmail_timeout");
+  },
+};
+const failedSend = await ownerSend(failStore, failId, failGmail);
+const failedRetry = await ownerSend(failStore, failId, failGmail);
+check(failedSend.status === 502 && failedRetry.status === 409 && failSends === 1, "a failed send is not retried");
+check(failStore.outbox.get(failId)?.status === "failed" && failStore.outbox.get(failId)?.last_error === "gmail_failed", "a Gmail error marks the row failed");
+
+const deskSource = readFileSync(join(root, "lib/v7/ops-desk.ts"), "utf8");
+const safeSource = readFileSync(join(root, "lib/v7/safe-send.ts"), "utf8");
+check(!deskSource.includes('facts.set("ops.sending_enabled", true)') && !safeSource.includes("sending_enabled\", true"), "sending stays off in the safe-send code");
 
 if (failures.length) {
   console.error(failures.join("\n"));
