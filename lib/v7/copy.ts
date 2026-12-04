@@ -2,13 +2,13 @@ import { FALLBACK_PHONE_DISPLAY } from "../fallbackQuoteCopy";
 
 export const BUSINESS_PHONE = FALLBACK_PHONE_DISPLAY;
 export const BUSINESS_EMAIL = "info@preppyservices.com";
-export const PREPPY_SENDERS = [
-  "info@preppyservices.com",
-  "info@preprock.com",
-  "gaby@preppyservices.com",
-] as const;
+export const GMAIL_INFO_MAILBOX = "info@preppyservices.com";
+export const GMAIL_PRIMARY_ADDRESS = "info@preprock.com";
+export const GMAIL_GABY_ALIAS = "gaby@preppyservices.com";
+export const PREPPY_SENDERS = [GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS, GMAIL_GABY_ALIAS] as const;
 
-export const WATCH_MAILBOXES = ["info@preppyservices.com", "gaby@preppyservices.com"] as const;
+/** One Workspace seat. gaby@ is a send-as alias on this mailbox, not a second watch. */
+export const WATCH_MAILBOXES = [GMAIL_INFO_MAILBOX] as const;
 
 export const FOUNDING_DEADLINE = "2027-01-31";
 

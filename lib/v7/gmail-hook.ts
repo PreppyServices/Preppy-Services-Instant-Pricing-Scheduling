@@ -1,5 +1,6 @@
 import { createVerify, timingSafeEqual, createHash } from "node:crypto";
 
+import { GMAIL_GABY_ALIAS, GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS } from "./copy";
 import { processInboundGmail, type InboundGmail } from "./gmail-reply-loop";
 import { isRecord, type V7Store } from "./store";
 
@@ -17,11 +18,18 @@ export type GmailHistoryCursor = {
 
 export type GmailHistoryState = Record<string, GmailHistoryCursor>;
 
+export const GMAIL_CURSOR_KEY = GMAIL_INFO_MAILBOX;
+
+const CURSOR_READ_KEYS = [GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS, GMAIL_GABY_ALIAS] as const;
+
+export type GmailSendAsState = "accepted" | "pending" | "missing" | "primary" | "unconfigured" | "unknown";
+
 export type GmailMailboxClient = {
   configured: boolean;
   listHistory(mailbox: string, startHistoryId: string): Promise<{ historyId: string; messages: InboundGmail[] }>;
   watch(mailbox: string): Promise<{ historyId: string; expiration: string }>;
   send(input: { from: string; to: string; subject: string; body: string }): Promise<{ id: string }>;
+  sendAsReadiness?: () => Promise<{ address: string; status: GmailSendAsState }>;
 };
 
 export type Jwk = {
@@ -44,12 +52,26 @@ export type GmailHookDeps = {
   fetchJwks?: (kid?: string) => Promise<Jwk[]>;
 };
 
-const ALLOWED = new Set(["info@preppyservices.com", "info@preprock.com", "gaby@preppyservices.com"]);
+const ALLOWED = new Set<string>([GMAIL_INFO_MAILBOX, GMAIL_PRIMARY_ADDRESS, GMAIL_GABY_ALIAS]);
 
 export function canonicalMailbox(email: string): string | null {
   const value = email.trim().toLowerCase();
-  if (value === "info@preprock.com" || value === "info@preppyservices.com") return "info@preppyservices.com";
-  if (value === "gaby@preppyservices.com") return "gaby@preppyservices.com";
+  if (!ALLOWED.has(value)) return null;
+  return GMAIL_CURSOR_KEY;
+}
+
+export function tagInboundMailbox(message: { mailbox?: string; to?: string }): string {
+  const mailbox = (message.mailbox ?? "").trim().toLowerCase();
+  const to = (message.to ?? "").toLowerCase();
+  if (mailbox === GMAIL_GABY_ALIAS || to.includes(GMAIL_GABY_ALIAS)) return GMAIL_GABY_ALIAS;
+  return GMAIL_INFO_MAILBOX;
+}
+
+export function readHistoryCursor(state: GmailHistoryState): GmailHistoryCursor | null {
+  for (const key of CURSOR_READ_KEYS) {
+    const cursor = state[key];
+    if (cursor?.historyId) return cursor;
+  }
   return null;
 }
 
@@ -116,9 +138,10 @@ export async function processGmailNotification(
   const mailbox = canonicalMailbox(notice.emailAddress);
   if (!mailbox) return;
   const state = await readHistoryState(store);
-  const cursor = state[mailbox]?.historyId ?? null;
+  const existing = readHistoryCursor(state);
+  const cursor = existing?.historyId ?? null;
   if (!cursor) {
-    state[mailbox] = { historyId: notice.historyId, expiration: state[mailbox]?.expiration ?? null };
+    state[GMAIL_CURSOR_KEY] = { historyId: notice.historyId, expiration: null };
     await store.upsertUnlockedFact(GMAIL_HISTORY_FACT, "ops", state, "v7 gmail history cursor");
     return;
   }
@@ -126,9 +149,10 @@ export async function processGmailNotification(
   if (historyNewer(cursor, notice.historyId) === "older") return;
   const page = await gmail.listHistory(mailbox, cursor);
   for (const message of page.messages) {
-    await processInboundGmail(store, { ...message, mailbox }, nowIso);
+    await processInboundGmail(store, { ...message, mailbox: tagInboundMailbox(message) }, nowIso);
   }
-  state[mailbox] = { historyId: page.historyId || notice.historyId, expiration: state[mailbox]?.expiration ?? null };
+  const expiration = state[GMAIL_CURSOR_KEY]?.expiration ?? existing?.expiration ?? null;
+  state[GMAIL_CURSOR_KEY] = { historyId: page.historyId || notice.historyId, expiration };
   await store.upsertUnlockedFact(GMAIL_HISTORY_FACT, "ops", state, "v7 gmail history cursor");
 }
 
